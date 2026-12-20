@@ -1,0 +1,87 @@
+"""TRON2 motor plant for one RevoBench CPU PhysX tensor articulation."""
+
+import xml.etree.ElementTree as ET
+
+import numpy as np
+from tron2_sim import NAMES, JointState
+
+
+def finger_names(side):
+    for finger in ("thumb", "index", "middle", "ring", "little"):
+        base = ("CMP", "CMR") if finger == "thumb" else ("MPR",)
+        for joint in (*base, "MCP", "PIP", "DIP"):
+            yield f"{side}_{finger}_{joint}_joint"
+
+
+class RevoBenchPlant:
+    """Own simulation stepping while attached. The caller provides a ready 58-DOF view."""
+
+    dt = 0.001
+
+    def __init__(self, view, simulation, xml, before_step=None):
+        names = list(view.shared_metatype.dof_names)
+        fingers = [name for side in ("left", "right") for name in finger_names(side)]
+        if len(names) != 58 or set(names) != set(NAMES).union(fingers):
+            raise ValueError(
+                "Expected both TRON2 arms, pitch/yaw head and 42 Revo3 joints"
+            )
+        if view.get_dof_positions().shape != (1, 58):
+            raise ValueError("Expected one CPU articulation")
+        self.view, self.sim, self.before_step = view, simulation, before_step
+        self.motor = np.array([names.index(n) for n in NAMES])
+        self.fingers = np.array([names.index(n) for n in fingers])
+        self.instance = np.zeros(1, dtype=np.int32)
+        motors = ET.parse(xml).findall("actuator/motor")
+        bounds = {m.get("joint"): m.get("ctrlrange") for m in motors}
+        if len(motors) != 16 or set(bounds) != set(NAMES):
+            raise ValueError("Expected DACH_TRON2A motor limits")
+        self.limits = np.array([np.fromstring(bounds[n], sep=" ") for n in NAMES])
+        if (
+            self.limits.shape != (16, 2)
+            or not np.isfinite(self.limits).all()
+            or (self.limits[:, 0] >= self.limits[:, 1]).any()
+        ):
+            raise ValueError("Invalid motor limits")
+        self.time = 0.0
+        self.effort = np.zeros(16)
+        self.acceleration = np.zeros(16)
+        # Only the VM controls the 16 motor channels. Retain each finger's drive.
+        for attr in ("stiffnesses", "dampings"):
+            gains = getattr(view, "get_dof_" + attr)().copy()
+            gains[0, self.motor] = 0
+            getattr(view, "set_dof_" + attr)(gains, self.instance)
+
+    def set_fingers(self, targets):
+        targets = np.asarray(targets, dtype=float)
+        if targets.shape != (2, 21) or not np.isfinite(targets).all():
+            raise ValueError("Expected 2 x 21 finger angles")
+        q = targets.ravel()
+        lo, hi = self.view.get_dof_limits()[0, self.fingers].T
+        if (q < lo - 1e-6).any() or (q > hi + 1e-6).any():
+            raise ValueError("Finger target outside TRON2-Revo3 limits")
+        values = self.view.get_dof_position_targets().copy()
+        values[0, self.fingers] = q
+        self.view.set_dof_position_targets(values, self.instance)
+
+    def state(self):
+        return JointState(
+            self.view.get_dof_positions()[0, self.motor],
+            self.view.get_dof_velocities()[0, self.motor],
+            self.acceleration,
+            self.effort,
+        )
+
+    def step(self, effort, external):
+        if self.before_step is not None:
+            self.before_step()
+        old = self.view.get_dof_velocities()[0, self.motor].astype(float)
+        forces = self.view.get_dof_actuation_forces().copy()
+        forces[0, self.motor] = effort + external
+        self.view.set_dof_actuation_forces(forces, self.instance)
+        self.sim.simulate(self.dt, self.time)
+        self.sim.fetch_results()
+        self.time += self.dt
+        self.effort = effort.copy()
+        self.acceleration = (
+            self.view.get_dof_velocities()[0, self.motor] - old
+        ) / self.dt
