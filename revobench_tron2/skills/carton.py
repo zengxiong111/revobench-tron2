@@ -7,7 +7,9 @@ from tron2_sim import NAMES
 
 from revobench_tron2.assembly import ROBOT, Assembly
 from revobench_tron2.control.cartesian import PalmStream
+from revobench_tron2.control.clearance import SceneGuard
 from revobench_tron2.control.controller import connect, order_arms
+from revobench_tron2.control.payload import Payload
 from revobench_tron2.control.plant import attached, finger_names
 from revobench_tron2.kinematics import (
     arm_model,
@@ -130,20 +132,48 @@ def carton_start(assembly, palms):
     return np.array([arms])
 
 
-def transfer_cartesian(controller, assembly, palms, sample):
+def pre_contact_index(palms):
+    # The final 14 mm of commanded inward travel preloads the carton.
+    # Check the last open-side sample, before contact resists further motion.
+    gap = palms[:91, 1, 0, 3] - palms[:91, 0, 0, 3]
+    return int(np.flatnonzero(gap >= gap[-1] + 2 * 0.014)[-1])
+
+
+def transfer_cartesian(controller, assembly, palms, sample, guard):
     with controller.client.servo_stream() as stream:
         driver = PalmStream(assembly, controller, stream)
         loop = controller.loop
         start = loop.steps
-        for i, goal in enumerate(palms, 1):
+        loop.plant.before_step = guard.check
+
+        def advance():
             driver.send(goal)
-            while (loop.steps - start) * loop.plant.dt < i / 60:
+            while (loop.steps - start) * loop.plant.dt < (len(driver.errors) + 1) / 60:
                 loop.tick()
-            driver.observe(goal)
-            sample()
-    return dict(
-        frames=len(palms), command_hz=60, motor_steps=loop.steps, **driver.metrics()
-    )
+            driver.observe(goal, requested)
+
+        contact = pre_contact_index(palms)
+        result = {"command_hz": 60}
+        try:
+            for i, requested in enumerate(palms):
+                goal = guard.route(requested, driver.measured(), "Transfer")
+                advance()
+                if i == contact:
+                    driver.settle(
+                        goal, np.ones(2, dtype=bool), 60, advance, "Carton preload"
+                    )
+                sample()
+        except RuntimeError as exc:
+            result.update(transfer_passed=False, reason=str(exc))
+        finally:
+            loop.plant.before_step = None
+    return {
+        **result,
+        "frames": len(driver.errors),
+        "motor_steps": loop.steps,
+        **driver.metrics(),
+        **guard.metrics(),
+    }
 
 
 def carton_sensors(plant, tensor):
@@ -236,6 +266,11 @@ def execute(args, src, scene):
     if path is not None:
         stage = assembly.physics(models, q, args.xml)
         with attached(stage, args.xml, q) as (plant, tensor):
+            if cartesian:
+                guard = SceneGuard(stage, plant, tensor, args.task)
+                plant.payload = Payload(
+                    assembly, list(plant.view.shared_metatype.link_names), args.xml
+                )
             box, contacts = carton_sensors(plant, tensor)
             links = list(plant.view.shared_metatype.link_names)
 
@@ -274,7 +309,9 @@ def execute(args, src, scene):
                     result["arm_mode"] = args.arm_mode
                     if cartesian:
                         result.update(
-                            transfer_cartesian(controller, assembly, palms, sample)
+                            transfer_cartesian(
+                                controller, assembly, palms, sample, guard
+                            )
                         )
                     else:
                         result.update(
@@ -283,7 +320,10 @@ def execute(args, src, scene):
                             )
                         )
                 sample()
-                result.update(assess(scene, history[1:-1]))
+                if cartesian:
+                    result.update(payload_peak_nm=plant.bias_peak)
+                if "reason" not in result:
+                    result.update(assess(scene, history[1:-1]))
             result.update(
                 carton_max_z=float(max(v[2] for _, _, v, _ in history)),
                 carton_final_xyz=history[-1][2][:3].tolist(),

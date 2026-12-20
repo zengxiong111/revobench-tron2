@@ -83,12 +83,14 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 
 Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
+The [32-task comparison](docs/skills.md#results) records 14/32 passes with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs.
+
 | Action | What to expect |
 | --- | --- |
 | Auto skill | Generate a TRON2 motion preview from the native physics reference. No VM is required. |
 | Run VM | Start a fresh guest first. Re-run the skill with live TRON2 feedback and check `skill_passed`. |
 
-[Run and replay a skill](docs/skills.md#run) · [View all 31 results](docs/skills.md#results)
+[Run and replay a skill](docs/skills.md#run) · [Compare all 32 ServoP trials](docs/skills.md#results)
 
 <a id="preview"></a>
 ## Preview
@@ -142,14 +144,14 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 <a id="validation"></a>
 ## Validation
 
-Twenty offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+Twenty-eight offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | ServoP | ServoJ |
 | --- | --- | --- | --- |
-| Bilateral support | ≥30 samples with carton Z >0.9025 m and summed fingertip force >0.3 N on each hand | 100 | 96, 96 and 95 |
-| Placement | XY error <25 mm, footprint inside mat, rotation <0.05 rad, height error ≤10 mm | 3.60 mm / 0.00425 rad | 10.97, 11.32 and 11.80 mm, all inside, rotation <0.009 rad |
+| Bilateral support | ≥30 samples with carton Z >0.9025 m and summed fingertip force >0.3 N on each hand | 101 | 96, 96 and 95 |
+| Placement | XY error <25 mm, footprint inside mat, rotation <0.05 rad, height error ≤10 mm | 3.15 mm / 0.00287 rad | 10.97, 11.32 and 11.80 mm, all inside, rotation <0.009 rad |
 | Release | 120 samples with drift <3 mm, absolute quaternion dot ≥cos(0.02), each hand <0.05 N | Passed, 0 mm | All passed, measured drift 0 mm |
-| Arm tracking | ServoP reports palm errors. ServoJ requires peak joint error <0.03 rad over the last 0.2 s of a 1 s hold. | Palm RMSE 11.95 mm, final maximum 6.69 mm | <0.0083 rad, trajectory RMSE ≈0.0104 rad |
+| Arm tracking | ServoP reports palm errors. ServoJ requires peak joint error <0.03 rad over the last 0.2 s of a 1 s hold. | Palm RMSE 9.12 mm, final maximum 2.38 mm | <0.0083 rad, trajectory RMSE ≈0.0104 rad |
 
 `transfer_passed` combines the first three checks. A failed transfer or tracking check exits with an error. For an isolated 16-channel diagnostic, launch a fresh guest and run the following MoveJ and ServoJ test without hands or objects.
 

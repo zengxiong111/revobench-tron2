@@ -15,6 +15,17 @@ def matrices(poses):
     return result
 
 
+def interpolate(a, b, t):
+    """Interpolate a pair of world poses along the shorter SO(3) arcs."""
+    delta = Rotation.from_matrix(b[:, :3, :3] @ a[:, :3, :3].transpose(0, 2, 1))
+    out = a.copy()
+    out[:, :3, 3] += t * (b[:, :3, 3] - a[:, :3, 3])
+    out[:, :3, :3] = (
+        Rotation.from_rotvec(t * delta.as_rotvec()).as_matrix() @ a[:, :3, :3]
+    )
+    return out
+
+
 class Cartesian:
     """Map world palms to the two official EE frames, left then right."""
 
@@ -54,7 +65,9 @@ class PalmStream:
         bodies = list(self.plant.view.shared_metatype.link_names)
         self.ids = [bodies.index(n) for n in self.frames.wrists]
         self.errors = []
+        self.policy_errors = []
         self.previous = None
+        self.checks = self.holds = 0
 
     def measured(self):
         wrists = self.plant.view.get_link_transforms()[0, self.ids]
@@ -69,20 +82,51 @@ class PalmStream:
             raise RuntimeError("ServoP publication failed")
         self.previous = goal
 
-    def observe(self, palms):
-        actual = self.measured()
+    @staticmethod
+    def error(actual, palms):
         mm = 1000 * np.linalg.norm(actual[:, :3, 3] - palms[:, :3, 3], axis=1)
         relative = actual[:, :3, :3].transpose(0, 2, 1) @ palms[:, :3, :3]
         deg = np.degrees(Rotation.from_matrix(relative).magnitude())
         if not np.isfinite([mm, deg]).all():
             raise RuntimeError("Non-finite palm feedback")
-        self.errors.append((mm, deg))
+        return mm, deg
+
+    def observe(self, palms, requested=None):
+        actual = self.measured()
+        self.errors.append(self.error(actual, palms))
+        if requested is not None:
+            self.policy_errors.append(self.error(actual, requested))
+
+    def arrived(self, goal, active, tolerance=(6.0, 3.0)):
+        mm, deg = self.error(self.measured(), goal)
+        return bool(
+            np.all((mm[active] <= tolerance[0]) & (deg[active] <= tolerance[1]))
+        )
+
+    def settle(self, goal, active, hz, hold, phase, tolerance=(6.0, 3.0)):
+        """Require two consecutive in-tolerance measurements before closing."""
+        self.checks += 1
+        stable = 0
+        for i in range(round(0.4 * hz) + 1):
+            stable = stable + 1 if self.arrived(goal, active, tolerance) else 0
+            if stable >= 2:
+                return
+            if i == round(0.4 * hz):
+                raise RuntimeError("Palm arrival timeout before " + phase)
+            hold()
+            self.holds += 1
 
     def metrics(self):
         if not self.errors:
             return {}
         mm, deg = np.asarray(self.errors).transpose(1, 0, 2)
+        policy, angle = np.asarray(self.policy_errors or self.errors).transpose(1, 0, 2)
         return {
+            "arrival_checks": self.checks,
+            "hold_frames": self.holds,
+            "policy_rmse_mm": float(np.sqrt(np.mean(policy**2))),
+            "policy_peak_mm": float(policy.max()),
+            "policy_peak_deg": float(angle.max()),
             "palm_rmse_mm": float(np.sqrt(np.mean(mm**2))),
             "palm_peak_mm": float(mm.max()),
             "palm_peak_deg": float(deg.max()),

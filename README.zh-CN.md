@@ -83,12 +83,14 @@
 
 全部 32 个场景的虚拟机实时运行默认使用 TRON2-Mani-Sim V2.8.7 的官方 **ServoP**。建议从双骰子开始。技能指南分别列出了 ServoP、ServoJ 和预览结果。
 
+[32 项对比](docs/skills.zh-CN.md#results)记录了重力补偿、抓取前到位检查与固定障碍避让后的结果。通过数从 `970cf28` 的 14/32 变为 14/32，各任务掌心位置 RMSE 的平均值从 15.50 mm 变为 10.58 mm。每项各取一次实验，含提前停止的运行。
+
 | 操作 | 预期结果 |
 | --- | --- |
 | Auto skill | 根据原版物理仿真生成 TRON2 运动预览，无需虚拟机。 |
 | Run VM | 先启动新的虚拟机，再用 TRON2 实时反馈运行技能，检查 `skill_passed`。 |
 
-[运行与回放技能](docs/skills.zh-CN.md#run) · [查看 31 项逐项结果](docs/skills.zh-CN.md#results)
+[运行与回放技能](docs/skills.zh-CN.md#run) · [查看 32 项 ServoP 对比](docs/skills.zh-CN.md#results)
 
 <a id="preview"></a>
 ## 场景预览
@@ -142,14 +144,14 @@
 <a id="validation"></a>
 ## 验证结果
 
-设置两个资产路径后，20 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，28 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | ServoP | ServoJ |
 | --- | --- | --- | --- |
-| 双手承重 | 纸箱 Z >0.9025 m 且每手各指尖力的模长之和 >0.3 N 的采样点至少 30 个 | 100 | 依次为 96、96、95 个 |
-| 放置 | XY 误差 <25 mm，纸箱投影完全在垫内，旋转误差 <0.05 rad，高度误差 ≤10 mm | 3.60 mm / 0.00425 rad | 10.97、11.32 和 11.80 mm，均在垫内，旋转误差 <0.009 rad |
+| 双手承重 | 纸箱 Z >0.9025 m 且每手各指尖力的模长之和 >0.3 N 的采样点至少 30 个 | 101 | 依次为 96、96、95 个 |
+| 放置 | XY 误差 <25 mm，纸箱投影完全在垫内，旋转误差 <0.05 rad，高度误差 ≤10 mm | 3.15 mm / 0.00287 rad | 10.97、11.32 和 11.80 mm，均在垫内，旋转误差 <0.009 rad |
 | 松手 | 120 个采样点内漂移 <3 mm，四元数点积绝对值 ≥cos(0.02)，每手 <0.05 N | 通过，0 mm | 均通过，实测漂移 0 mm |
-| 双臂跟踪 | ServoP 报告掌位姿误差。ServoJ 要求保持 1 s 的最后 0.2 s 内关节峰值误差 <0.03 rad。 | 掌心位置 RMSE 11.95 mm，末帧最大值 6.69 mm | <0.0083 rad，轨迹 RMSE 约 0.0104 rad |
+| 双臂跟踪 | ServoP 报告掌位姿误差。ServoJ 要求保持 1 s 的最后 0.2 s 内关节峰值误差 <0.03 rad。 | 掌心位置 RMSE 9.12 mm，末帧最大值 2.38 mm | <0.0083 rad，轨迹 RMSE 约 0.0104 rad |
 
 `transfer_passed` 综合前三项检查。搬运或跟踪检查失败时程序以错误状态退出。要单独诊断 16 个电机通道，请启动新的虚拟机，执行以下不含灵巧手和物体的 MoveJ 与 ServoJ 测试。
 

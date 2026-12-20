@@ -8,8 +8,10 @@ from scipy.optimize import lsq_linear
 from scipy.spatial.transform import Rotation
 
 from revobench_tron2.assembly import ROBOT, mounts
-from revobench_tron2.control.cartesian import PalmStream
+from revobench_tron2.control.cartesian import PalmStream, interpolate
+from revobench_tron2.control.clearance import SceneGuard
 from revobench_tron2.control.controller import connect
+from revobench_tron2.control.payload import Payload
 from revobench_tron2.control.plant import attached
 from revobench_tron2.skills.motion import Chain, dice_frame, limits
 from revobench_tron2.skills.reference import (
@@ -18,6 +20,37 @@ from revobench_tron2.skills.reference import (
     save_motion,
     sequence,
 )
+
+TRANSIT = {
+    "Approach",
+    "Approaching",
+    "Approaching tower",
+    "Raising hands",
+    "Reaching",
+    "Reach",
+    "Reach left",
+    "Returning home",
+    "Clearing wand",
+    "Lowering",
+    "Lower",
+    "Lowering hands",
+    "Lowering hand",
+}
+# Broad handles and rim support allow a larger approach envelope than
+# tool and fingertip pinches. Task contact checks remain independent.
+BROAD_GRIPS = {"carry_dutch_oven", "power_drill", "stack_blocks", "wooden_labyrinth"}
+GRASPS = {
+    "Grasping",
+    "Gripping",
+    "Grip",
+    "Pinch",
+    "Clamp",
+    "Clamp frame",
+    "Gripping frame",
+    "Grip key",
+    "Pinching",
+    "Wrapping fingers",
+}
 
 
 class Contacts:
@@ -190,6 +223,11 @@ def run_skill(args, src, robot, names, q, model, report):
     measured = []
     labels = []
     with attached(stage, args.xml, initial) as (plant, tensor):
+        if args.arm_mode == "servop":
+            guard = SceneGuard(stage, plant, tensor, args.task)
+            plant.payload = Payload(
+                robot, list(plant.view.shared_metatype.link_names), args.xml
+            )
         sim = bind(args, scene, model, plant, tensor, robot)
         order = [plant.view.shared_metatype.dof_names.index(n) for n in names]
         if args.arm_mode == "servoj":
@@ -200,7 +238,14 @@ def run_skill(args, src, robot, names, q, model, report):
             connect(plant, args.state_port, args.control_port) as control,
             control.client.servo_stream() as stream,
         ):
-            plant.before_step = getattr(getattr(sim, "task", None), "before_step", None)
+            native = getattr(getattr(sim, "task", None), "before_step", None)
+
+            def check():
+                guard.check()
+                if native:
+                    native()
+
+            plant.before_step = check if args.arm_mode == "servop" else native
             start = control.loop.steps
             previous = q[0, :14]
             slow_turn = (
@@ -265,28 +310,14 @@ def run_skill(args, src, robot, names, q, model, report):
                 ):
                     raise RuntimeError("ServoJ rejected command")
 
-            def step(command, label):
+            def advance(label, goal=None, requested=None):
                 i = len(labels)
-                if command is not None:
-                    sim.target = command
-                    sim.hand.virtual = command
-                    sim.hand.set_dof_position_targets(command, plant.instance)
-                    sim.clock += 8
                 if cartesian:
-                    # Follow the live policy even when contact changes phase timing.
-                    palms = stationary if command is None else sim.palms(command)
-                    if args.task == "double_dice_reorient":
-                        for side, palm in enumerate(palms):
-                            center, rotation = dice_frame(side)
-                            palm[:3, 3] = center + rotation.apply(palm[:3, 3] - center)
-                            palm[:3, :3] = rotation.as_matrix() @ palm[:3, :3]
-                    cartesian.send(palms)
-                else:
-                    send_joints(command, i)
+                    cartesian.send(goal)
                 while (control.loop.steps - start) * plant.dt < (i + 1) / hz:
                     control.loop.tick()
                 if cartesian:
-                    cartesian.observe(palms)
+                    cartesian.observe(goal, requested)
                 sample = plant.view.get_dof_positions()[0, order].copy()
                 if not np.isfinite(sample).all():
                     raise RuntimeError("Invalid motor feedback")
@@ -295,6 +326,72 @@ def run_skill(args, src, robot, names, q, model, report):
                     tracks.record(sim.edits, i)
                 measured.append(sample)
                 labels.append(label)
+
+            extra = 0
+            previous_label = None
+            last_goal = last_requested = None
+
+            def step(command, label):
+                nonlocal previous_label, last_goal, last_requested, extra
+                goal = palms = None
+                if cartesian:
+                    # Follow the live policy even when contact changes phase timing.
+                    palms = stationary if command is None else sim.palms(command)
+                    if args.task == "double_dice_reorient":
+                        for side, palm in enumerate(palms):
+                            center, rotation = dice_frame(side)
+                            palm[:3, 3] = center + rotation.apply(palm[:3, 3] - center)
+                            palm[:3, :3] = rotation.as_matrix() @ palm[:3, :3]
+                    goal = guard.route(palms, cartesian.measured(), label)
+                    if label != previous_label and label in GRASPS:
+                        if last_goal is None:
+                            last_goal, last_requested = goal, palms
+                        # Freeze finger targets at the last pre-grasp command.
+                        # Only check arms involved in this transition.
+                        active = np.any(
+                            abs(command[:, 7:] - sim.target[:, 7:]) > 1e-10, axis=1
+                        )
+                        if not active.any():
+                            active[:] = True
+                        cartesian.settle(
+                            last_goal,
+                            active,
+                            hz,
+                            lambda: advance(
+                                "Waiting for palms", last_goal, last_requested
+                            ),
+                            label,
+                            tolerance=(10.0, 4.0)
+                            if args.task in BROAD_GRIPS
+                            else (6.0, 3.0),
+                        )
+                    if last_goal is not None and label in TRANSIT:
+                        # Slow free travel near fixtures. Never resample contact
+                        # controllers, finger policies, or time-critical turns.
+                        mm, deg = cartesian.error(last_goal, goal)
+                        parts = int(
+                            np.ceil(max(mm.max() * hz / 240, deg.max() * hz / 100))
+                        )
+                        if parts > 12:
+                            raise RuntimeError("Discontinuous free-motion target")
+                        for j in range(1, parts):
+                            advance(
+                                label,
+                                interpolate(last_goal, goal, j / parts),
+                                interpolate(last_requested, palms, j / parts),
+                            )
+                            extra += 1
+                    last_goal = goal
+                    last_requested = palms
+                    previous_label = label
+                if command is not None:
+                    sim.target = command
+                    sim.hand.virtual = command
+                    sim.hand.set_dof_position_targets(command, plant.instance)
+                    sim.clock += 8
+                if not cartesian:
+                    send_joints(command, len(labels))
+                advance(label, goal, palms)
                 return label
 
             if args.task == "pen_spin":
@@ -319,7 +416,12 @@ def run_skill(args, src, robot, names, q, model, report):
             finally:
                 plant.before_step = None
         if cartesian:
-            report.update(cartesian.metrics())
+            report.update(
+                cartesian.metrics(),
+                **guard.metrics(),
+                transit_frames=extra,
+                payload_peak_nm=plant.bias_peak,
+            )
         report["executed_frames"] = len(labels)
         if tracks and len(labels) > 1:
             save_motion(args.output, tracks, robot, names, measured, labels, report, hz)

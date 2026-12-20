@@ -205,7 +205,7 @@ class Assembly:
                 self.geometry(stage, body, "visual")
                 continue
             P.RigidBodyAPI.Apply(prim)
-            if body.endswith("_DIP_Link"):
+            if body.startswith(("left_", "right_", "wrist_", "elbow_", "proximal_")):
                 prim.AddAppliedSchema("PhysxContactReportAPI")
                 prim.CreateAttribute(
                     "physxContactReport:threshold",

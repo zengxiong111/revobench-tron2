@@ -43,6 +43,10 @@ class RevoBenchPlant:
             or (self.limits[:, 0] >= self.limits[:, 1]).any()
         ):
             raise ValueError("Invalid motor limits")
+        self.payload = None
+        self.bias = np.zeros(16)
+        self.bias_peak = 0.0
+        self.next_update = 0.0
         self.time = 0.0
         self.effort = np.zeros(16)
         self.acceleration = np.zeros(16)
@@ -77,6 +81,12 @@ class RevoBenchPlant:
             self.before_step()
         old = self.view.get_dof_velocities()[0, self.motor].astype(float)
         forces = self.view.get_dof_actuation_forces().copy()
+        if self.payload is not None:
+            if self.time >= self.next_update:
+                self.bias[:14] = self.payload.torque(self.view.get_link_transforms()[0])
+                self.bias_peak = max(self.bias_peak, float(np.max(np.abs(self.bias))))
+                self.next_update = self.time + 0.004
+            effort = np.clip(effort + self.bias, *self.limits.T)
         forces[0, self.motor] = effort + external
         self.view.set_dof_actuation_forces(forces, self.instance)
         self.sim.simulate(self.dt, self.time)

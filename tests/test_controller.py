@@ -54,6 +54,16 @@ class ControllerMappingTest(unittest.TestCase):
         np.testing.assert_array_equal(forces[16:], 1)
         sim.simulate.assert_called_once_with(0.001, 0)
         sim.fetch_results.assert_called_once()
+        plant.payload = Mock()
+        plant.payload.torque.return_value = np.full(14, 5.0)
+        view.get_link_transforms.return_value = np.zeros((1, 59, 7))
+        plant.step(np.full(16, 18.0), np.zeros(16))
+        np.testing.assert_array_equal(
+            plant.state().efforts, np.r_[np.full(14, 20.0), 18.0, 18.0]
+        )
+        np.testing.assert_array_equal(
+            view.set_dof_actuation_forces.call_args.args[0][0, 16:], 1
+        )
 
     def test_permuted_names(self):
         path = np.arange(42).reshape(3, 14)

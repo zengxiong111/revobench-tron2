@@ -13,7 +13,7 @@ from tron2_sim import NAMES
 from revobench_tron2.assembly import Assembly
 from revobench_tron2.control.cartesian import Cartesian, PalmStream
 from revobench_tron2.kinematics import transform
-from revobench_tron2.skills.carton import carton_palms
+from revobench_tron2.skills.carton import carton_palms, pre_contact_index
 
 
 @skipUnless(os.getenv("TRON"), "Set TRON")
@@ -113,6 +113,9 @@ class CartesianTests(TestCase):
     def test_carton_palm_sequence(self):
         path = carton_palms(Path(os.environ["BENCH"]) / "src/revobench")
         self.assertEqual(path.shape, (602, 2, 4, 4))
+        i = pre_contact_index(path)
+        self.assertGreaterEqual(path[90, 0, 0, 3] - path[i, 0, 0, 3], 0.014)
+        self.assertLess(path[90, 0, 0, 3] - path[i + 1, 0, 0, 3], 0.014)
         np.testing.assert_allclose(
             path[390, :, :3, 3] - path[90, :, :3, 3], [[0.12, 0, 0]] * 2, atol=1e-9
         )
@@ -169,6 +172,7 @@ class LiveModeTests(TestCase):
         robot, plant, control, stream, sim = (Mock() for _ in range(5))
         names = [str(i) for i in range(58)]
         plant.view.shared_metatype.dof_names = names
+        plant.view.shared_metatype.link_names = []
         plant.view.get_dof_positions.return_value = q
         plant.dt = 0.001
         control.client.servo_stream.return_value = nullcontext(stream)
@@ -203,6 +207,8 @@ class LiveModeTests(TestCase):
         )
         report = {}
         with (
+            patch.object(live, "Payload"),
+            patch.object(live, "SceneGuard") as guard,
             patch.object(live, "attached", return_value=nullcontext((plant, None))),
             patch.object(live, "connect", return_value=nullcontext(control)),
             patch.object(live, "bind", return_value=sim),
@@ -210,6 +216,9 @@ class LiveModeTests(TestCase):
             patch.object(live, "PalmStream") as driver,
         ):
             driver.return_value.metrics.return_value = {}
+            guard.return_value.metrics.return_value = {}
+            guard.return_value.route.side_effect = lambda p, actual, phase: p
+            driver.return_value.error.return_value = (np.zeros(2), np.zeros(2))
             live.run_skill(args, Path("."), robot, names, q, {}, report)
         self.assertTrue(report["skill_passed"])
         self.assertEqual(report["executed_frames"], 3)
