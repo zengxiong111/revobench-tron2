@@ -83,7 +83,7 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 
 Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
-The [32-task comparison](docs/skills.md#results) records 14/32 passes with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs.
+The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09a` with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs. A separate retest passed after slowing peg insertion. The comparison retains the original trial.
 
 | Action | What to expect |
 | --- | --- |

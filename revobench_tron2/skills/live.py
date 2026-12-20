@@ -365,15 +365,19 @@ def run_skill(args, src, robot, names, q, model, report):
                             if args.task in BROAD_GRIPS
                             else (6.0, 3.0),
                         )
-                    if last_goal is not None and label in TRANSIT:
-                        # Slow free travel near fixtures. Never resample contact
-                        # controllers, finger policies, or time-critical turns.
+                    inserting_peg = args.task == "insert_peg" and label == "Inserting"
+                    if last_goal is not None and (label in TRANSIT or inserting_peg):
+                        # The peg has a fixed grip during insertion. Give the arm
+                        # two ServoP cycles per increment to reduce socket impact.
+                        # The native contact checks still run every physics step.
                         mm, deg = cartesian.error(last_goal, goal)
                         parts = int(
                             np.ceil(max(mm.max() * hz / 240, deg.max() * hz / 100))
                         )
+                        if inserting_peg:
+                            parts = max(2, parts)
                         if parts > 12:
-                            raise RuntimeError("Discontinuous free-motion target")
+                            raise RuntimeError("Discontinuous Cartesian target")
                         for j in range(1, parts):
                             advance(
                                 label,

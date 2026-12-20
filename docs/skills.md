@@ -48,15 +48,17 @@ Run the commands from the repository root after completing setup in the README. 
 
 ### ServoP comparison across 32 tasks
 
-Each column uses one local run per task with default inputs in a fresh VM. The baseline is `970cf28`. Some guests ran concurrently. Timing and contact can change the outcome. This is simulation coverage across tasks, with no estimate of repeated success or hardware validation.
+Each column uses one local run per task with default inputs in a fresh VM. The full runs compare `970cf28` with `793f09a`. Some guests ran concurrently. Timing and contact can change the outcome. This is simulation coverage across tasks, with no estimate of repeated success or hardware validation.
 
 Passes changed from 14/32 (43.75%) to 14/32 (43.75%). Position RMSE decreased in 28 tasks. 9 trials stopped at the arrival gate. The unweighted mean of task RMSEs went from 15.50 to 10.58 mm, or 11.25 mm relative to the unmodified policy poses.
 
-Pairs show baseline → current. `palm_rmse_mm` includes both palms and all issued samples. `palm_peak_mm` and `palm_peak_deg` are independent maxima against routed targets, including lag. `policy_rmse_mm` compares feedback against the original requested poses at the same sample times, including deliberate detours. Frames include holds and intermediate commands. Early stops shorten the measured path, so a lower error alone cannot demonstrate better completion.
+Pairs show baseline → full retest. `palm_rmse_mm` includes both palms and all issued samples. `palm_peak_mm` and `palm_peak_deg` are independent maxima against routed targets, including lag. `policy_rmse_mm` compares feedback against the original requested poses at the same sample times, including deliberate detours. Frames include holds and intermediate commands. Early stops shorten the measured path, so a lower error alone cannot demonstrate better completion.
 
 Across the 13 tasks that passed both runs, mean position RMSE fell from 15.14 mm to 10.57 mm. Folding glasses went from failure to success. The pen slipped at frame 121. Two additional runs of the same version in fresh VMs both completed all 276 frames with RMSEs of 0.41 mm and 0.35 mm. The table excludes those repeats.
 
 Only the wooden labyrinth recorded nonzero force on monitored fixtures. The right middle finger distal link reached 15.35 N against the table without triggering the sustained-contact stop. After the marble reached the target, the native check found insufficient finger support.
+
+Separate labyrinth tests still measured a 10.79 N peak at 3 mm of table clearance. At 4, 6 and 10 mm the arrival gate timed out before grasping. Slowing the slide under the rim also left table contact at lift onset. The 2 mm setting and the original arrival and support criteria were retained.
 
 | Task | Frames | RMSE mm | Peak mm | Peak ° | Policy RMSE mm | Outcome |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -92,6 +94,12 @@ Only the wooden labyrinth recorded nonzero force on monitored fixtures. The righ
 | `swap_dslr_lens` | 672 → 310 | 26.89 → 28.27 | 66.21 → 53.73 | 25.61 → 23.00 | 28.27 | 50mm still locked → Arrival timeout |
 | `type_text` | 522 → 522 | 11.18 → 9.70 | 26.05 → 23.58 | 5.47 → 5.55 | 9.70 | Pass → Pass |
 | `wooden_labyrinth` | 1659 → 1595 | 17.83 → 10.29 | 33.80 → 18.78 | 10.21 → 9.01 | 10.28 | Insufficient finger support → Insufficient finger support |
+
+### Slower peg insertion retest
+
+After the full run, only `insert_peg` changed, during its `Inserting` phase. Each increment takes at least two ServoP cycles. The grip stays fixed and native contact and force checks still run every millisecond. Slower insertion passed in three separate test VMs. A fresh VM run after integration also passed in 1,233 frames with position RMSE of 10.89 mm and position and rotation peaks of 30.90 mm and 15.33°. Final position error was still 26.76 mm.
+
+Combining the other 31 full-run results with this one integrated retest gives 15/32 passes (46.88%) across batches. The table retains the original full-run results, including failures.
 
 ### Offline preview and ServoJ
 
