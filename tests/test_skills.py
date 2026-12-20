@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
 from revobench_tron2.assembly import Assembly, mounts
+from revobench_tron2.control.approach import STARTS
 from revobench_tron2.control.plant import finger_names
 from revobench_tron2.gui.clip import SkillClip
 from revobench_tron2.kinematics import transform
@@ -160,6 +161,27 @@ class AssetChecks(unittest.TestCase):
                 arms[None, 7 * i : 7 * i + 7], (palm[None, :3, 3], palm[None, :3, :3])
             )
             np.testing.assert_allclose(error, 0, atol=1e-8)
+
+    def test_servop_starts_reproduce_both_home_palms(self):
+        # Default world-space RevoBench home poses, xyzw quaternions.
+        palms = np.array(
+            [
+                [
+                    [-0.40624, 0.3607, 1.09774, -0.66676, 0.12774, 0.22052, 0.70034],
+                    [0.40627, 0.36069, 1.09776, -0.12591, 0.66706, 0.7002, 0.22113],
+                ]
+            ]
+        )
+        sample = {"palms": palms, "fingers": np.zeros((1, 2, 21))}
+        for task in STARTS:
+            with self.subTest(task=task):
+                robot, _, q, result = plan(
+                    self.description, 0.8225, task, sample, initial_only=True
+                )
+                self.assertAlmostEqual(robot.base[2, 3], 1.2725)
+                self.assertEqual(q.shape, (1, 58))
+                self.assertLess(result["initial_palm_mm"], 0.01)
+                self.assertLess(result["initial_palm_deg"], 0.01)
 
     def test_infeasible_path_rejected_without_height_change(self):
         data = {

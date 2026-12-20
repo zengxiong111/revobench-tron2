@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
 from revobench_tron2.assembly import Assembly
+from revobench_tron2.control.approach import finger_targets
 from revobench_tron2.control.cartesian import PalmStream, interpolate
 from revobench_tron2.control.clearance import SceneGuard, clearance
 from revobench_tron2.control.payload import Payload
@@ -21,6 +22,8 @@ class FeedbackTests(TestCase):
         self.goal = np.tile(np.eye(4), (2, 1, 1))
         self.stream = PalmStream.__new__(PalmStream)
         self.stream.checks = self.stream.holds = 0
+        self.stream.arrivals = []
+        self.stream.policy_errors = []
 
     def test_hold_until_two_consecutive_samples(self):
         offset = self.goal.copy()
@@ -53,6 +56,87 @@ class FeedbackTests(TestCase):
         self.assertTrue(self.stream.arrived(goal, active, (10, 4)))
         goal[0, :3, :3] = Rotation.from_euler("z", 5, degrees=True).as_matrix()
         self.assertFalse(self.stream.arrived(goal, active, (10, 4)))
+
+    def test_report_only_the_hand_that_must_arrive(self):
+        # Lens swap can have a large left-arm residual when only the right
+        # hand is about to close. Report that hand even on a timeout.
+        actual = self.goal.copy()
+        actual[:, 0, 3] = [0.037, 0.0074]
+        self.stream.measured = lambda: actual
+        with self.assertRaisesRegex(RuntimeError, "arrival timeout"):
+            self.stream.settle(
+                self.goal, np.array([False, True]), 60, lambda: None, "Gripping"
+            )
+        (event,) = self.stream.arrivals
+        self.assertFalse(event["passed"])
+        self.assertEqual(event["hold_frames"], 24)
+        self.assertEqual(list(event["hands"]), ["right"])
+        self.assertAlmostEqual(event["hands"]["right"]["mm"], 7.4)
+
+    def test_pickup_adjustment_is_local_and_keeps_policy_poses(self):
+        guard = SceneGuard.__new__(SceneGuard)
+        guard.task = "lift_kettle_lid"
+        guard.hulls = []
+        guard.adjustment = 0
+        raw = self.goal.copy()
+        raw[1, :3, 3] = [0.077, 0.585, 1.140]
+        saved = raw.copy()
+        result = guard.route(raw, self.goal, "Lowering hand")
+        np.testing.assert_array_equal(raw, saved)
+        np.testing.assert_array_equal(result[0], raw[0])
+        self.assertGreater(guard.adjustment, 0.001)
+        self.assertLess(guard.adjustment, 0.020)
+        lifted = raw.copy()
+        lifted[1, 2, 3] += 0.075
+        np.testing.assert_allclose(
+            guard.route(lifted, self.goal, "Lifting lid")[1, :3, :3],
+            guard.route(raw, self.goal, "Grasping")[1, :3, :3],
+        )
+        np.testing.assert_array_equal(
+            guard.route(raw, self.goal, "Returning home"), raw
+        )
+
+    def test_kettle_clearance_does_not_mutate_policy_or_inactive_hand(self):
+
+        q = np.zeros((2, 28))
+        q[1, 7] = 1.48
+        saved = q.copy()
+        output = finger_targets("lift_kettle_lid", q)
+        np.testing.assert_array_equal(q, saved)
+        np.testing.assert_array_equal(output[0], q[0])
+        np.testing.assert_array_equal(output[1, :7], q[1, :7])
+        self.assertLess(output[1, 16], 0)
+        np.testing.assert_array_equal(finger_targets("cup_hang", q), q)
+
+    def test_desk_approach_keeps_the_native_closed_grip(self):
+        q = np.zeros((2, 28))
+        q[1, 7] = 1.15
+        paper = finger_targets("real2sim_desk_tidy", q, "paper_ball_2")
+        self.assertGreater(paper[1, 17], 0.3)
+        np.testing.assert_array_equal(
+            finger_targets("real2sim_desk_tidy", q, "smartphone"), q
+        )
+        q[1, 7] = 1.4
+        np.testing.assert_array_equal(
+            finger_targets("real2sim_desk_tidy", q, "paper_ball_2"), q
+        )
+
+    def test_arrival_keeps_unmodified_goal_error(self):
+        self.stream.errors = []
+        raw = self.goal.copy()
+        raw[0, 2, 3] += 0.05
+        self.stream.measured = lambda: self.goal
+        self.stream.settle(
+            self.goal,
+            np.array([True, False]),
+            60,
+            lambda: self.stream.observe(self.goal, raw),
+            "Clamp",
+        )
+        report = self.stream.metrics()["arrivals"][0]
+        self.assertTrue(report["passed"])
+        self.assertAlmostEqual(report["hands"]["left"]["mm"], 0)
+        self.assertAlmostEqual(report["hands"]["left"]["policy_mm"], 50)
 
     def test_policy_metrics_retain_detours(self):
         self.stream.errors = []

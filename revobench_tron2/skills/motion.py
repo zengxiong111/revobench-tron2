@@ -6,6 +6,7 @@ from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
 from revobench_tron2.assembly import mounts
+from revobench_tron2.control.approach import STARTS
 from revobench_tron2.control.plant import finger_names
 from revobench_tron2.kinematics import vector
 
@@ -189,6 +190,9 @@ def plan(description, table, name, data, *, initial_only=False):
     from revobench_tron2.kinematics import transform
 
     x, y, yaw, *seeds = MOUNTS[name]
+    start = STARTS.get(name) if initial_only else None
+    if start:
+        x, y, yaw = start[0]
     base = transform([x, y, table + 0.45], Rotation.from_euler("z", np.pi / 2 + yaw))
     robot = Assembly(description, base)
     p = data["palms"].astype(float)
@@ -219,7 +223,13 @@ def plan(description, table, name, data, *, initial_only=False):
         if initial_only:
             # Seed only the initial simulated articulation. No joint trajectory
             # is calculated or sent to the controller for ServoP.
-            arm, e = initial_arm(chain, goals[0], seeds[i])
+            if start:
+                q0 = np.array([start[i + 1]])
+                arm, e = chain.fit(q0, goals[:1], 45, 0)
+                if np.linalg.norm(e) > 1e-5:
+                    raise ValueError(f"ServoP start does not fit {name} {side} palm")
+            else:
+                arm, e = initial_arm(chain, goals[0], seeds[i])
         else:
             arm, e = chain.solve(goals, seeds[i])
         q[:, 7 * i : 7 * i + 7] = arm

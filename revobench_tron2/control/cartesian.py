@@ -68,6 +68,7 @@ class PalmStream:
         self.policy_errors = []
         self.previous = None
         self.checks = self.holds = 0
+        self.arrivals = []
 
     def measured(self):
         wrists = self.plant.view.get_link_transforms()[0, self.ids]
@@ -97,21 +98,47 @@ class PalmStream:
         if requested is not None:
             self.policy_errors.append(self.error(actual, requested))
 
-    def arrived(self, goal, active, tolerance=(6.0, 3.0)):
-        mm, deg = self.error(self.measured(), goal)
+    @staticmethod
+    def _within(mm, deg, active, tolerance):
         return bool(
             np.all((mm[active] <= tolerance[0]) & (deg[active] <= tolerance[1]))
         )
+
+    def arrived(self, goal, active, tolerance=(6.0, 3.0)):
+        return self._within(*self.error(self.measured(), goal), active, tolerance)
 
     def settle(self, goal, active, hz, hold, phase, tolerance=(6.0, 3.0)):
         """Require two consecutive in-tolerance measurements before closing."""
         self.checks += 1
         stable = 0
-        for i in range(round(0.4 * hz) + 1):
-            stable = stable + 1 if self.arrived(goal, active, tolerance) else 0
-            if stable >= 2:
-                return
-            if i == round(0.4 * hz):
+        deadline = round(0.4 * hz)
+        for i in range(deadline + 1):
+            mm, deg = self.error(self.measured(), goal)
+            stable = stable + 1 if self._within(mm, deg, active, tolerance) else 0
+            if stable >= 2 or i == deadline:
+                # observe() sampled the same physics step against the unmodified policy.
+                raw_mm, raw_deg = (
+                    self.policy_errors[-1] if self.policy_errors else (mm, deg)
+                )
+                self.arrivals.append(
+                    {
+                        "phase": phase,
+                        "passed": stable >= 2,
+                        "hold_frames": i,
+                        "hands": {
+                            side: {
+                                "mm": float(mm[k]),
+                                "deg": float(deg[k]),
+                                "policy_mm": float(raw_mm[k]),
+                                "policy_deg": float(raw_deg[k]),
+                            }
+                            for k, side in enumerate(("left", "right"))
+                            if active[k]
+                        },
+                    }
+                )
+                if stable >= 2:
+                    return
                 raise RuntimeError("Palm arrival timeout before " + phase)
             hold()
             self.holds += 1
@@ -123,6 +150,7 @@ class PalmStream:
         policy, angle = np.asarray(self.policy_errors or self.errors).transpose(1, 0, 2)
         return {
             "arrival_checks": self.checks,
+            "arrivals": self.arrivals,
             "hold_frames": self.holds,
             "policy_rmse_mm": float(np.sqrt(np.mean(policy**2))),
             "policy_peak_mm": float(policy.max()),

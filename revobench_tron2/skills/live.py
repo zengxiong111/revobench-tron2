@@ -8,6 +8,7 @@ from scipy.optimize import lsq_linear
 from scipy.spatial.transform import Rotation
 
 from revobench_tron2.assembly import ROBOT, mounts
+from revobench_tron2.control.approach import finger_targets
 from revobench_tron2.control.cartesian import PalmStream, interpolate
 from revobench_tron2.control.clearance import SceneGuard
 from revobench_tron2.control.controller import connect
@@ -391,7 +392,16 @@ def run_skill(args, src, robot, names, q, model, report):
                 if command is not None:
                     sim.target = command
                     sim.hand.virtual = command
-                    sim.hand.set_dof_position_targets(command, plant.instance)
+                    targets = (
+                        finger_targets(
+                            args.task,
+                            command,
+                            getattr(getattr(sim, "task", None), "target", None),
+                        )
+                        if cartesian
+                        else command
+                    )
+                    sim.hand.set_dof_position_targets(targets, plant.instance)
                     sim.clock += 8
                 if not cartesian:
                     send_joints(command, len(labels))
