@@ -88,7 +88,7 @@ def grasp_path(description, src, base_y):
 
 
 @contextmanager
-def attached(stage, xml, q):
+def attached(stage, xml, q, *, carton=True):
     import omni.physx
     from omni.physics import tensors
 
@@ -109,6 +109,9 @@ def attached(stage, xml, q):
         view.set_dof_positions(initial, plant.instance)
         view.set_dof_velocities(np.zeros_like(initial), plant.instance)
         view.set_dof_position_targets(initial, plant.instance)
+        if not carton:
+            yield plant, tensor
+            return
         box = tensor.create_rigid_body_view("/carton")
         print(
             "PHYSX_READY",

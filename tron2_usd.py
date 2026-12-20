@@ -103,7 +103,7 @@ class Assembly:
         self.parts = defaultdict(list)
         self.joints = {}
         self.base = base
-        self.root = base @ np.linalg.inv(
+        self._base_to_root = np.linalg.inv(
             origin(robot.find("joint[@name='world_to_base']"))
         )
         links = {l.get("name"): l for l in robot.findall("link")}
@@ -125,6 +125,10 @@ class Assembly:
         visit("base_Link", "base_Link", np.eye(4))
         if len(self.joints) != 58:
             raise ValueError("The bilateral 58-DOF assembly.urdf is required")
+
+    @property
+    def root(self):
+        return self.base @ self._base_to_root
 
     def fk(self, q):
         poses = {"base_Link": self.base}
@@ -208,13 +212,17 @@ class Assembly:
             m.CreatePrincipalAxesAttr(quaternion(basis))
             self.geometry(stage, body, "collision", material)
 
-    def physics(self, models, q, xml):
+    def physics(self, models, q, xml, task="lift_carton"):
         stage = Usd.Stage.CreateInMemory()
         UsdGeom.SetStageUpAxis(stage, "Z")
         UsdGeom.SetStageMetersPerUnit(stage, 1)
         stage.GetRootLayer().subLayerPaths = [
-            str((models / "lift_carton_physics.usdc").resolve())
+            str((models / f"{task}_physics.usdc").resolve())
         ]
+        # PenSpin embeds its original robot in the object layer.
+        original = stage.GetPrimAtPath("/revotron_bimanual")
+        if original:
+            original.SetActive(False)
         # Retain RevoBench's original solver settings and use the motor timestep.
         src = Sdf.Layer.FindOrOpen(str(models / "revotron_physics.usdc"))
         Sdf.CopySpec(src, "/Physics", stage.GetRootLayer(), "/Physics")

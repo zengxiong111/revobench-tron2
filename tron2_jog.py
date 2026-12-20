@@ -119,6 +119,7 @@ class Rig:
             Rotation.from_euler("z", 90, degrees=True),
         )
         self.robot = Assembly(description, base)
+        self.default_base = base.copy()
         urdf = ET.parse(description / "assets/assembly.urdf")
         self.arms = {s: arm_model(urdf, s, base) for s in SIDES}
         self.home = poses(src, None)

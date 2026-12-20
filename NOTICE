@@ -6,6 +6,8 @@ adapted from RevoBench-open, Copyright 2026 RevoBench-open contributors,
 Apache License 2.0. This project changes the kinematics, actuation and
 articulation binding for TRON2. It adapts the viewer for TRON2 hand
 control, collision meshes, camera and tactile frames, and measured playback.
+The skill adapter reuses RevoBench action generators and task checks with
+a TRON2 trajectory planner, contact bindings and controller interface.
 
 RevoBench, RevoSim, tron2_revo3_description and TRON2-Mani-Sim are external inputs.
 Their assets, controller firmware and simulator runtimes are not included.

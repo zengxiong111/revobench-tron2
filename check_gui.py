@@ -105,6 +105,25 @@ class GuiCheck:
             )
             reset()
         if i == end + 15:
+            selection.set_value(
+                next(
+                    j for j, s in enumerate(scenes) if s.stem == "double_dice_reorient"
+                )
+            )
+        if i == end + 16:
+            assert skills.run.enabled and skills.scene == "double_dice_reorient"
+            skills.launch()
+            self.deadline = monotonic() + 120
+        if i > end + 16:
+            if skills.child:
+                assert monotonic() < self.deadline, "Auto skill timed out"
+                return False
+            assert skills.playing, skills.status.text
+            phase, done = skills.movie.apply(stage, edits, rig, 2.0)
+            assert phase and not done and rig.q != rig.home
+            assert np.isclose(rig.robot.base[2, 3], rig.default_base[2, 3])
+            reset()
+            assert np.allclose(rig.robot.base, rig.default_base)
             self.passed = True
             print("GUI_CHECK passed", flush=True)
             return True

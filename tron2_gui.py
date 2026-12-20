@@ -93,6 +93,7 @@ def motion_bar(stage, edits, refresh, rig, args, env):
         nonlocal drag
         drag = None
         skills.close()
+        rig.robot.base[:] = rig.default_base
         rig.q = rig.home.copy()
         edits.Clear()
         refresh()
@@ -206,6 +207,7 @@ def run(app, args, src, tasks, env, probe=None):
         if not layer:
             raise SystemExit(f"Could not open {scenes[index].name}")
         edits.Clear()
+        rig.robot.base[:] = rig.default_base
         rig.q = rig.home.copy()
         stage.GetSessionLayer().subLayerPaths = [
             edits.identifier,

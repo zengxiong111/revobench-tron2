@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "revobench-tron2"
-version = "0.2.0"
-description = "RevoBench scene adapter and bilateral carton transfer for TRON2 with Revo3 hands"
+version = "0.3.0"
+description = "RevoBench scene and manipulation skill adapter for TRON2 with Revo3 hands"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -24,4 +24,4 @@ revobench-tron2 = "tron2_scene:main"
 Repository = "https://github.com/zengxiong111/revobench-tron2"
 
 [tool.setuptools]
-py-modules = ["check_gui", "tron2_gui", "tron2_actions", "tron2_jog", "tron2_touch", "tron2_scene", "tron2_task", "tron2_usd", "tron2_controller", "check_carton_ik", "revobench_plant", "run_carton_controller"]
+py-modules = ["tron2_clip", "tron2_motion", "tron2_skills", "tron2_live", "check_gui", "tron2_gui", "tron2_actions", "tron2_jog", "tron2_touch", "tron2_scene", "tron2_task", "tron2_usd", "tron2_controller", "check_carton_ik", "revobench_plant", "run_carton_controller"]

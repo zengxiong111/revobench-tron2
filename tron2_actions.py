@@ -1,4 +1,4 @@
-"""Carton skill controls and measured USD playback for the interactive GUI."""
+"""Task controls and USD playback for the interactive GUI."""
 
 import json
 import subprocess
@@ -11,6 +11,7 @@ import numpy as np
 from omni import ui
 from pxr import Tf, Usd, UsdGeom
 
+from tron2_clip import SkillClip
 from tron2_usd import ROBOT, set_pose
 
 
@@ -53,6 +54,7 @@ class Actions:
         self.stage, self.edits, self.rig, self.refresh = stage, edits, rig, refresh
         self.args, self.env = args, env
         self.recording = args.replay
+        self.recorded_scene = args.task
         self.movie = self.child = self.temp = None
         self.playing = False
         self.outcome = ""
@@ -62,7 +64,7 @@ class Actions:
                 "Touch carton",
                 name="skill",
                 identifier="touch_carton",
-                clicked_fn=self.grip,
+                clicked_fn=self.first_action,
                 tooltip="Kinematic contact preview. Reset to open both hands.",
             )
             self.run = ui.Button(
@@ -85,11 +87,33 @@ class Actions:
         self.close()
         self.outcome = ""
 
+    def first_action(self):
+        if self.scene == "lift_carton":
+            self.grip()
+        else:
+            self.launch(live=True)
+
     def controls(self):
         carton = self.scene == "lift_carton"
-        self.pose.enabled = carton and not self.child
-        self.run.enabled = carton and bool(self.args.xml) and not self.child
-        self.play.enabled = carton and bool(self.recording) and not self.child
+        self.pose.enabled = (carton or bool(self.args.xml)) and not self.child
+        self.pose.text = "Touch carton" if carton else "Run VM"
+        self.pose.tooltip = (
+            "Kinematic carton grasp"
+            if carton
+            else "Experimental dynamics with a fresh local VM and --xml"
+        )
+        self.run.enabled = (not carton or bool(self.args.xml)) and not self.child
+        self.run.text = "Run & play" if carton else "Auto skill"
+        self.run.tooltip = (
+            "Requires --xml and a fresh VM"
+            if carton
+            else "Run the native reference and play the TRON2 kinematic adaptation"
+        )
+        self.play.enabled = (
+            self.scene == self.recorded_scene
+            and bool(self.recording)
+            and not self.child
+        )
         self.play.text = (
             "Pause" if self.playing else "Resume" if self.movie else "Replay"
         )
@@ -110,7 +134,7 @@ class Actions:
         self.status.text = (
             "Skills  /  Carton"
             if self.scene == "lift_carton"
-            else "Manual control only"
+            else "Skills  /  Kinematic preview"
         )
 
     def dispose(self):
@@ -128,7 +152,14 @@ class Actions:
     def toggle(self):
         if not self.movie:
             try:
-                self.movie = Replay(self.recording, self.rig)
+                self.movie = (
+                    Replay(self.recording, self.rig)
+                    if self.scene == "lift_carton"
+                    else SkillClip(self.recording, self.scene, self.rig)
+                )
+                if isinstance(self.movie, SkillClip):
+                    self.outcome = self.movie.outcome
+                self.edits.Clear()
             except (Tf.ErrorException, RuntimeError, ValueError, OSError) as exc:
                 self.error(exc)
                 return
@@ -139,27 +170,34 @@ class Actions:
         self.status.text = "Playing  " + self.outcome if self.playing else "Paused"
         self.controls()
 
-    def launch(self):
+    def launch(self, live=False):
         self.close()
         if self.temp:
             self.temp.cleanup()
         self.recording = self.args.replay
-        self.temp = tempfile.TemporaryDirectory(prefix="tron2-carton-")
+        self.recorded_scene = self.args.task
+        self.temp = tempfile.TemporaryDirectory(prefix="tron2-skill-")
         folder = Path(self.temp.name)
         self.log = (folder / "simulation.log").open("w+")
         a = self.args
         command = [
             sys.executable,
             "-B",
+            "-u",
             "-m",
             "tron2_scene",
             str(a.revobench),
             str(a.description),
             "--mode",
-            "run",
+            "run" if live or self.scene == "lift_carton" else "skill",
+            "--task",
+            self.scene,
+            "--text",
+            a.text,
+            "--faces",
+            *map(str, a.faces),
             "--physics-only",
-            "--xml",
-            str(a.xml),
+            *(["--xml", str(a.xml)] if a.xml else []),
             "--base-y",
             str(a.base_y),
             "--state-port",
@@ -190,9 +228,9 @@ class Actions:
             self.log.close()
             report = next(
                 (
-                    json.loads(s.split(" ", 1)[1])
+                    json.loads(s.partition("SCENE_RESULT ")[2])
                     for s in lines
-                    if s.startswith("SCENE_RESULT ")
+                    if "SCENE_RESULT {" in s
                 ),
                 None,
             )
@@ -204,11 +242,40 @@ class Actions:
                 if result == 0 and report.get("transfer_passed")
                 else "Transfer failed"
             )
+            if self.scene != "lift_carton":
+                if not report.get("ik_passed"):
+                    self.error(
+                        ValueError(
+                            f"IK blocked: {report['max_palm_mm']:.1f} mm, {report['max_palm_deg']:.1f} deg, speed {report['arm_velocity_ratio']:.2f}x"
+                        )
+                    )
+                    return False
+                self.outcome = "IK preview finished"
+                if report["mode"] == "run":
+                    self.outcome = (
+                        "Task passed"
+                        if report.get("skill_passed")
+                        else "Failed: " + report.get("reason", "controller error")
+                    )
+                    self.status.tooltip = self.outcome
+                    if report.get("executed_frames", 0) < 2:
+                        self.error(RuntimeError(self.outcome))
+                        return False
+            self.recorded_scene = self.scene
             self.recording = Path(self.temp.name) / "measured.usdc"
             self.toggle()
         if not self.playing:
             return False
         self.elapsed = monotonic() - self.start
+        if isinstance(self.movie, SkillClip):
+            phase, done = self.movie.apply(
+                self.stage, self.edits, self.rig, self.elapsed
+            )
+            self.status.text = f"{self.movie.kind}  /  {phase}"
+            if done:
+                self.close()
+                self.status.text = self.outcome or "Preview finished"
+            return True
         world, box, done = self.movie.read(self.elapsed)
         self.rig.q = self.rig.angles(world)
         self.rig.draw(self.stage, self.edits, world)
