@@ -83,7 +83,7 @@
 
 全部 32 个场景的虚拟机实时运行默认使用 TRON2-Mani-Sim V2.8.7 的官方 **ServoP**。建议从双骰子开始。技能指南分别列出了 ServoP、ServoJ 和预览结果。
 
-`0.6.1` 的 [8 项抓取复测](docs/grasps.zh-CN.md)使用官方 ServoP，保持 Revo3 质量、惯量和 PACE 驱动参数。完整通过 8/24 → 12/24，其中调整的 4 项为 0/12 → 3/12。指令位置 RMSE 均值 10.35 → 9.07 mm，策略位置 RMSE 均值 14.12 → 14.69 mm。
+`0.6.2` 的 [8 项抓取复测](docs/grasps.zh-CN.md)使用官方 ServoP，保持 Revo3 质量、惯量和 PACE 驱动参数。完整通过 12/24 → 14/24，其中调整的 3 项为 0/9 → 3/9。指令位置 RMSE 均值 9.07 → 8.85 mm，策略位置 RMSE 均值 14.69 → 13.92 mm。
 
 `0.5.1` 的 [9 项 ServoP 复测](docs/skills.zh-CN.md#arrival)覆盖此前抓取到位超时的任务。9/9 项通过首次到位检查，1/9 项通过原版完整验收。判定时有 3 项同时满足原策略的位置和角度容差。相对下发掌心目标的平均位置 RMSE 从 14.19 mm 变为 9.59 mm。各追加两次后合计 3/27 次完整通过，均为提水壶盖。下方整轮数据沿用原测试。
 
@@ -150,7 +150,7 @@
 <a id="validation"></a>
 ## 验证结果
 
-设置两个资产路径后，47 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，55 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | ServoP | ServoJ |
 | --- | --- | --- | --- |

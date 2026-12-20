@@ -112,8 +112,123 @@ class PalmActions:
             yield previous
 
 
+class HammerActions(PalmActions):
+    """Align the loaded hand with the live hammer face and nail."""
+
+    def translate(self, delta, ticks, status):
+        if status == "Raising":
+            # The first, empty-handed raise uses move(). Share the loaded
+            # wrist turn with the second raise to avoid a single large flip.
+            # Start travelling to the nail now, keeping the head lower.
+            goal = self.shift(
+                self.target,
+                [[0, 0, 0], [-0.036, 0, 0.07]],
+                [[0, 0, 0], [-0.4, 0.21, 0.05]],
+            )
+            yield from self.move(goal, ticks, status)
+            return
+        yield from super().translate(delta, ticks, status)
+
+    def move(self, goal, ticks, label):
+        if label == "Lifting":
+            # Turn progressively while the middle pad still supports the handle.
+            goal = self.shift(goal, np.zeros((2, 3)), [[0, 0, 0], [-0.38, 0.18, 0.08]])
+            ticks = 235
+        elif label == "Turning":
+            ticks = 162
+            # Yaw around the downward normal leaves the striking direction
+            # unchanged. Aim above the nail with room for the native approach.
+            palm = self.palms(self.target)[1, :3, 3]
+            face, normal = self.task.face()
+            swing, _ = Rotation.align_vectors([0, 0, -1], normal)
+            turn = Rotation.from_euler("z", 0.40) * swing
+            center = self.task.nail_top() + [0, 0, 0.15]
+            delta = center + turn.apply(palm - face) - palm
+            goal = self.shift(
+                self.target, [[0, 0, 0], delta], [[0, 0, 0], turn.as_rotvec()]
+            )
+        yield from super().move(goal, ticks, label)
+
+
+class HammerStroke:
+    """Return to the pre-impact waypoint without amplifying wrist error."""
+
+    def place(self, sim, height, ticks, label):
+        if label == "Striking":
+            self._aimed = sim.target.copy()
+        if label == "Retracting":
+            # A fresh face alignment after impact can drive J7 further
+            # into its limit. Reverse the stroke with the fingers closed.
+            yield from sim.move(self._aimed, ticks, label)
+            return
+        yield from super().place(sim, height, ticks, label)
+        if label == "Aiming":
+            # Do not chase a dropped hammer into the next correction.
+            self.check_grip()
+
+
+class BurrActions(PalmActions):
+    """Keep the native grip, frame drift, saddle and socket checks."""
+
+    def translate(self, delta, ticks, status):
+        if status == "Extract":
+            # Counter the frame's +X drift. The key needs a slight upward
+            # component to avoid wedging against the remaining bars.
+            delta = np.asarray(delta) + [
+                [-0.003, 0.001, 0],
+                [0.006, 0.001, 0.002],
+            ]
+        elif status == "Extract post":
+            # The pinch tilts the post against the frame. Correct around
+            # its measured centre while taking the first 13 mm of travel.
+            pose = self.task.blocks.get_transforms()[self.task.post]
+            radius = self.palms(self.target)[1, :3, 3] - pose[:3]
+            tilt = Rotation.from_quat(pose[3:]).as_rotvec()
+            correction = -tilt * [0.8, 0.7, 0.95]
+            turn = Rotation.from_rotvec(correction)
+            # Offset the lower end away from the slot edge before it clears.
+            rise = np.array([-0.002, 0.002, 0.013])
+            start = self.shift(
+                self.target,
+                [[0, 0, 0], turn.apply(radius) - radius + rise],
+                [[0, 0, 0], correction],
+            )
+            yield from self.move(start, 48, status)
+            delta = np.asarray(delta) + [[0, 0, 0], [0.004, -0.004, 0.005]]
+            delta[1, 2] -= rise[2]
+        yield from super().translate(delta, ticks, status)
+
+    def move(self, goal, ticks, label):
+        if label == "Pinch":
+            # Continue the native post_pinch line from 0.89 to 0.975.
+            # This changes only the thumb and index position targets.
+            goal = goal.copy()
+            goal[1, 7:16] += 0.085 * np.array(
+                [-0.06, 0.36, 0.56, 0.46, 0.26, 0, 0.60, 0.82, 0.36]
+            )
+        elif label == "Release key":
+            # Approach the supports while clamped. The finger hull guard
+            # still limits descent as the middle finger nears the tabletop.
+            low = self.shift(self.target, [[0, 0, 0], [0.009, 0.001, -0.018]])
+            yield from super().move(low, 36, "Align")
+            # Compensate for the thumb pushing the key sideways as the
+            # pinch opens. Keep the left hand on the frame throughout.
+            mid = self.shift(low, [[0, 0, 0], [0.001, -0.005, -0.002]])
+            mid[1, 7:] += 0.4 * (goal[1, 7:] - mid[1, 7:])
+            yield from super().move(mid, 24, label)
+            opened = mid.copy()
+            opened[1, 7:] = goal[1, 7:]
+            goal, ticks = opened, 28
+        yield from super().move(goal, ticks, label)
+
+
 class CupCarry:
     """Retain native rack sensing and checks while choosing reachable cup roll."""
+
+    def seat(self, tip, axis):
+        # Lower the cup wall onto the branch before pushing the rack.
+        # Native capture() remeasures the actual branch and support each step.
+        yield from super().seat(tip + [0.009, 0.004, -0.012], axis)
 
     def carry(self, goal, rotation, ticks, label):
         if label == "Turning cup":

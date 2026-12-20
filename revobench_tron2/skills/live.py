@@ -15,7 +15,14 @@ from revobench_tron2.control.controller import connect
 from revobench_tron2.control.payload import Payload
 from revobench_tron2.control.plant import attached, compliant_pads
 from revobench_tron2.skills.motion import Chain, dice_frame, limits
-from revobench_tron2.skills.palms import DIRECT_TASKS, CupCarry, PalmActions
+from revobench_tron2.skills.palms import (
+    DIRECT_TASKS,
+    BurrActions,
+    CupCarry,
+    HammerActions,
+    HammerStroke,
+    PalmActions,
+)
 from revobench_tron2.skills.reference import (
     ObjectTracks,
     controllers,
@@ -183,7 +190,11 @@ def bind(args, scene, model, plant, tensor, robot):
             self.gravity = self.palm.apply([0, 0, -1])
             return super().state()
 
-    class DirectManipulation(PalmActions, Manipulation):
+    actions = {"hammer": HammerActions, "solve_burr_puzzle": BurrActions}.get(
+        args.task, PalmActions
+    )
+
+    class DirectManipulation(actions, Manipulation):
         pass
 
     cls = MountedPenSpin if spin else Manipulation
@@ -224,6 +235,12 @@ def bind(args, scene, model, plant, tensor, robot):
                 pass
 
             task = MountedCup
+        elif args.task == "hammer" and args.arm_mode == "servop":
+
+            class MountedHammer(HammerStroke, task):
+                pass
+
+            task = MountedHammer
         elif args.task == "swap_dslr_lens" and args.arm_mode == "servop":
 
             class MountedLens(task):
