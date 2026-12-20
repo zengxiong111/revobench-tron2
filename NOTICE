@@ -1,11 +1,12 @@
 RevoBench-TRON2
 Copyright 2026 RevoBench-TRON2 contributors
 
-The nominal carton path, joint ordering and PhysX scene integration are
+The native Kit GUI, carton path, joint ordering and PhysX integration are
 adapted from RevoBench-open, Copyright 2026 RevoBench-open contributors,
 Apache License 2.0. This project changes the kinematics, actuation and
-articulation binding for TRON2 and provides a separate scene launcher.
+articulation binding for TRON2. It adapts the viewer for TRON2 hand
+control, collision meshes, camera and tactile frames, and measured playback.
 
-RevoBench, tron2_revo3_description and TRON2-Mani-Sim are external inputs.
+RevoBench, RevoSim, tron2_revo3_description and TRON2-Mani-Sim are external inputs.
 Their assets, controller firmware and simulator runtimes are not included.
 Their own licenses, notices and usage conditions continue to apply.

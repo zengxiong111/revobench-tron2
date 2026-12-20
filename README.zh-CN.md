@@ -1,8 +1,8 @@
 # revobench-tron2
 
-[English](README.md) · 这是配备双 Revo3 灵巧手的 TRON2 独立适配器。可预览锁定版本的全部 32 个 RevoBench 场景，并通过 TRON2-Mani-Sim V2.8.7 控制器在 Isaac Sim 中执行默认的 `lift_carton` 搬运任务。
+[English](README.md) · 这是配备双 Revo3 灵巧手的 TRON2 独立适配器。可在原生 RevoBench GUI 中切换全部 32 个场景、操作双手、查看触觉与三路相机，并通过 TRON2-Mani-Sim V2.8.7 控制器在 Isaac Sim 中执行默认的 `lift_carton` 搬运任务。
 
-[环境准备](#setup) · [场景预览](#preview) · [运行仿真](#simulation) · [控制方式](#control) · [验证结果](#validation) · [适用范围](#limits)
+[环境准备](#setup) · [交互界面](#gui) · [场景预览](#preview) · [运行仿真](#simulation) · [控制方式](#control) · [验证结果](#validation) · [适用范围](#limits)
 
 <a id="setup"></a>
 ## 环境准备
@@ -30,13 +30,52 @@
    cd revobench-tron2
    ```
 
-2. 安装预览命令并运行离线测试。安装命令需同时指定本地控制器包。
+2. 可选安装独立预览命令并运行离线测试。安装命令需同时指定本地控制器包。
 
    ```bash
    python3.12 -m venv ../preview
    ../preview/bin/python -m pip install "$MANI" '.[preview]'
    ../preview/bin/python -B -m unittest -v
    ```
+
+<a id="gui"></a>
+## 交互界面
+
+1. 在 Ubuntu 桌面使用 NVIDIA RTX 显卡。按[原版环境说明](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/README.zh-CN.md) 准备 Python 3.11、Isaac Sim 5.1、Isaac Lab 2.3.2 和 PyTorch 2.7.0 CUDA 12.8。请勿将独立预览的 `usd-core` 装入此环境。回到适配器目录，将解释器路径替换为实际路径。安装过程会获取锁定的 RevoSim `c862db2`。浏览和手动操作无需控制器固件。
+
+   ```bash
+   export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
+   "$ISAAC_PYTHON" -m pip install "$MANI" "$BENCH" '.[gui]'
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --task lift_carton
+   ```
+
+2. 在右侧选择任务。切换任务会复位双手、取消当前动作并重建触觉目标。按下方按键的左半或右半可减小或增大数值，也可以左右拖动。首次打开触觉或执行自碰撞检查时需等待初始化。
+
+| 面板 | 用法 |
+| --- | --- |
+| Scene / Reset | 切换 32 个场景或恢复初始姿态。仅纸箱任务有已迁移的搬运动作。 |
+| Direct Control | 用 L/R 选择手，默认右手。XYZ 每次 2 mm，Rx/Ry/Rz 每次 1°，五指分别联动 MCP、PIP、DIP，每次 2°。关节限位、不可达目标或新增非相邻连杆自碰撞会限制动作。 |
+| Cameras | 头部 640×480，左右腕各 320×320。相机随 URDF 彩色光学坐标系运动。空闲时暂停渲染，移动或切换场景后刷新。 |
+| Tactile | 用 Tactile Target 选择物体或配对部件。点击十指标记或深度图查看峰值，点击压阻点或拖动 Sample 查看通道。 |
+| Touch carton | 在 `lift_carton` 中直接切换到接触预览姿态，双掌各向内 4 mm。切至 Tactile 观察，按 Reset 比较张手读数。 |
+
+3. 需要实测回放或控制器搬运时，先完成[运行仿真](#simulation)中的对应准备。以下两条命令分别用于打开已有回放和启动带控制器入口的 GUI。选一条执行，也可合用 `--replay` 和 `--xml`。
+
+   ```bash
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --replay ../lift_carton.usdc
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --xml "$XML"
+   ```
+
+   - 点击 Replay 播放或暂停。手动控制可接管当前姿态，Reset 可停止。已有回放的基座必须匹配当前安装位置。
+   - 每次点击 Run & play 前均需启动新的控制器虚拟机并等待就绪。后台 PhysX 进程从默认预抓取位执行搬运，完成后自动回放实测结果。运行时 Reset 可取消。临时回放随窗口关闭而清理，持久导出请用 `--mode run`。
+
+### 界面验证
+
+在桌面运行以下命令，程序完成相机取帧、双手 22 项操作、触觉接触与复位、32 个场景的默认目标切换后打印 `GUI_CHECK passed` 并退出。可附加 `--replay ../lift_carton.usdc` 检查默认搬运的播放和暂停。
+
+```bash
+"$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --check-gui
+```
 
 <a id="preview"></a>
 ## 场景预览
@@ -86,7 +125,7 @@
 <a id="validation"></a>
 ## 验证结果
 
-设置两个资产路径后，8 项离线测试通过，覆盖全部 32 个场景的组合加载。三次独立的默认运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，9 项离线测试通过，覆盖全部 32 个场景的组合加载。三次独立的默认运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | 实测 |
 | --- | --- | --- |
@@ -105,5 +144,6 @@
 ## 适用范围
 
 - 仅默认纸箱搬运任务接入动力学。适配器使用独立启动器、固定目标和松手后保持张开的姿态，省略上游从初始位接近、回到初始位、纸箱在线纠偏及随机目标。结果仅用于本地检查，不代表官方基准分数。
-- 10 个指尖力传感器测量接触。尚未验证密集 MT 触觉采样、相机流、自碰撞间隙和硬件执行。仅限仿真使用。
+- GUI 使用锁定版本的 RevoSim MT 布局，每手 519 个表面采样点、451 个通道。整机描述中的每手 534 个标记点属于另一套布局。GUI 深度和压阻由几何接触计算，搬运检查另用 10 个 PhysX 指尖力传感器。
+- 手动控制使用运动学，物体保持固定。相机内参采用查看器默认值。尚未验证整条轨迹的安全间隙、物理相机标定和硬件执行。仅限仿真使用。
 - 适配器代码采用 [Apache-2.0](LICENSE)，详见 [NOTICE](NOTICE)。外部资产、固件和仿真器沿用各自条款，本仓库不包含这些内容。

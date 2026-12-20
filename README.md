@@ -1,8 +1,8 @@
 # revobench-tron2
 
-[简体中文](README.zh-CN.md) · An independent adapter for TRON2 with two Revo3 hands. Preview all 32 pinned RevoBench scenes and run the default `lift_carton` transfer in Isaac Sim with the TRON2-Mani-Sim V2.8.7 controller.
+[简体中文](README.zh-CN.md) · An independent adapter for TRON2 with two Revo3 hands. Use the native RevoBench GUI to switch between 32 scenes, move either hand, view tactile data and three cameras, and run the default `lift_carton` transfer in Isaac Sim with the TRON2-Mani-Sim V2.8.7 controller.
 
-[Setup](#setup) · [Preview](#preview) · [Simulation](#simulation) · [Control](#control) · [Validation](#validation) · [Limits](#limits)
+[Setup](#setup) · [Interactive GUI](#gui) · [Preview](#preview) · [Simulation](#simulation) · [Control](#control) · [Validation](#validation) · [Limits](#limits)
 
 <a id="setup"></a>
 ## Setup
@@ -30,13 +30,52 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
    cd revobench-tron2
    ```
 
-2. Install the preview CLI and run the offline tests. The local controller package must be included in the install command.
+2. Optionally install the standalone preview CLI and run the offline tests. The local controller package must be included in the install command.
 
    ```bash
    python3.12 -m venv ../preview
    ../preview/bin/python -m pip install "$MANI" '.[preview]'
    ../preview/bin/python -B -m unittest -v
    ```
+
+<a id="gui"></a>
+## Interactive GUI
+
+1. Use an Ubuntu desktop with an NVIDIA RTX GPU. Follow the [upstream environment setup](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/README.md) for Python 3.11, Isaac Sim 5.1, Isaac Lab 2.3.2 and PyTorch 2.7.0 CUDA 12.8. Keep the standalone preview's `usd-core` out of this environment. Return to the adapter directory and substitute your interpreter path. Installation fetches the pinned RevoSim `c862db2`. Browsing and manual control need no controller firmware.
+
+   ```bash
+   export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
+   "$ISAAC_PYTHON" -m pip install "$MANI" "$BENCH" '.[gui]'
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --task lift_carton
+   ```
+
+2. Choose a scene on the right. Changing scenes resets both hands, cancels the active action and rebuilds the tactile targets. Click the left or right half of a control to decrease or increase its value, or drag horizontally. Allow time for first-use tactile and self-collision initialization.
+
+| Panel | Operation |
+| --- | --- |
+| Scene / Reset | Switch among 32 scenes or restore the initial pose. Only the carton scene has a ported transfer action. |
+| Direct Control | Select L/R, default right. XYZ steps by 2 mm, Rx/Ry/Rz by 1°, and each finger flexes MCP, PIP and DIP together by 2°. Joint limits, unreachable targets and new self-collisions between nonadjacent links restrict motion. |
+| Cameras | Head 640×480 and two wrists 320×320 each. Cameras follow the URDF color optical frames. Rendering pauses at idle and refreshes on motion or scene changes. |
+| Tactile | Pick an object or paired parts under Tactile Target. Click any of ten marker or depth views for peak depth. Click a pressure sample or drag Sample for channel details. |
+| Touch carton | In `lift_carton`, switch directly to the contact preview with 4 mm inward motion per palm. Watch Tactile and press Reset to compare open-hand readings. |
+
+3. For measured playback or controlled transfer, complete the relevant [simulation](#simulation) prerequisites. The first command opens a recording and the second enables the controller action. Choose one or combine `--replay` and `--xml`.
+
+   ```bash
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --replay ../lift_carton.usdc
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --xml "$XML"
+   ```
+
+   - Click Replay to play or pause. Take over the current pose with manual controls or press Reset to stop. The recorded mount must match the viewer base.
+   - Start a fresh guest and wait for readiness before every Run & play. A background PhysX process executes the transfer from the default pre-grasp and automatically plays the measured result. Reset cancels the run. The temporary replay is removed on close. Use `--mode run` for a persistent export.
+
+### GUI validation
+
+Run this command on the desktop. It checks rendered camera frames, 22 hand controls, tactile contact and reset, and default target switching across all 32 scenes. It prints `GUI_CHECK passed` and exits. Add `--replay ../lift_carton.usdc` to check playback and pause on the default transfer.
+
+```bash
+"$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --check-gui
+```
 
 <a id="preview"></a>
 ## Preview
@@ -86,7 +125,7 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
 <a id="validation"></a>
 ## Validation
 
-Eight offline tests passed with both asset paths set, including composition of all 32 scenes. Three separate default runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+Nine offline tests passed with both asset paths set, including composition of all 32 scenes. Three separate default runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | Observed |
 | --- | --- | --- |
@@ -105,5 +144,6 @@ Eight offline tests passed with both asset paths set, including composition of a
 ## Limits
 
 - Only the default carton transfer has dynamics. The adapter uses an independent launcher, fixed target and open-arm hold. It omits the upstream home approach, return, online carton correction and randomized goals. The results reflect local validation only. They carry no official benchmark score.
-- Ten fingertip force sensors measure contact. Dense MT tactile samples, camera streams, self-collision clearance and hardware execution remain unverified. Use only in simulation.
+- The GUI uses the pinned RevoSim MT layout of 519 surface samples and 451 channels per hand. The assembly's 534 marker positions per hand are a different layout. GUI depth and pressure come from geometric contact. The transfer check uses ten separate PhysX fingertip force sensors.
+- Manual control is kinematic and objects stay fixed. Camera intrinsics are viewer defaults. Full trajectory clearance, physical camera calibration and hardware execution remain unverified. Use only in simulation.
 - Adapter code is under [Apache-2.0](LICENSE). See [NOTICE](NOTICE). External assets, firmware and simulators retain their own terms and are excluded from this repository.

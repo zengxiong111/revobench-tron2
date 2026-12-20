@@ -85,3 +85,35 @@ class StudioChecks(unittest.TestCase):
                     .Get()[2]
                 )
                 self.assertAlmostEqual(z - table, 0.45, places=6)
+
+    def test_gui_replay_takeover_and_camera_frames(self):
+        from pxr import UsdGeom
+
+        from tron2_jog import Rig, mounts
+
+        src = Path(os.environ["BENCH"]).resolve() / "src/revobench"
+        rig = Rig(src, Path(os.environ["TRON"]), -0.08)
+        links = mounts(rig.robot)
+        poses_before = {}
+        for q in [rig.home, rig.grip]:
+            world = rig.robot.fk(q)
+            recovered = rig.angles(world)
+            np.testing.assert_allclose(
+                [recovered[k] for k in q], list(q.values()), atol=1e-6
+            )
+            rig.write(rig.layer, rig.layer.GetRootLayer(), q)
+            cache = UsdGeom.XformCache()
+            for key in ("head", "left", "right"):
+                prefix = key if key == "head" else key + "_wrist"
+                body, local = links[prefix + "_camera_color_optical_frame"]
+                expected = world[body] @ local
+                camera = rig.layer.GetPrimAtPath(f"/TRON2/{body}/cam_{key}")
+                actual = np.array(cache.GetLocalToWorldTransform(camera)).T
+                np.testing.assert_allclose(
+                    actual @ np.diag([1.0, -1.0, -1.0, 1.0]), expected, atol=1e-6
+                )
+                if key in poses_before:
+                    self.assertEqual(
+                        np.allclose(actual, poses_before[key]), key == "head"
+                    )
+                poses_before[key] = actual
