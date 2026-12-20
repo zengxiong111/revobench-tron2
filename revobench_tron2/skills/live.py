@@ -13,8 +13,9 @@ from revobench_tron2.control.cartesian import PalmStream, interpolate
 from revobench_tron2.control.clearance import SceneGuard
 from revobench_tron2.control.controller import connect
 from revobench_tron2.control.payload import Payload
-from revobench_tron2.control.plant import attached
+from revobench_tron2.control.plant import attached, compliant_pads
 from revobench_tron2.skills.motion import Chain, dice_frame, limits
+from revobench_tron2.skills.palms import DIRECT_TASKS, CupCarry, PalmActions
 from revobench_tron2.skills.reference import (
     ObjectTracks,
     controllers,
@@ -182,7 +183,12 @@ def bind(args, scene, model, plant, tensor, robot):
             self.gravity = self.palm.apply([0, 0, -1])
             return super().state()
 
+    class DirectManipulation(PalmActions, Manipulation):
+        pass
+
     cls = MountedPenSpin if spin else Manipulation
+    if args.arm_mode == "servop" and args.task in DIRECT_TASKS:
+        cls = DirectManipulation
     # The PhysX stage belongs to the motor bridge, so skip the source robot loader.
     sim = cls.__new__(cls)
     sim.stage = Usd.Stage.Open(str(scene))
@@ -211,7 +217,14 @@ def bind(args, scene, model, plant, tensor, robot):
 
             import_module("torch")
             import_module("kociemba")
-        sim.task = catalog[args.task](sim)
+        task = catalog[args.task]
+        if args.task == "cup_hang" and args.arm_mode == "servop":
+
+            class MountedCup(CupCarry, task):
+                pass
+
+            task = MountedCup
+        sim.task = task(sim)
 
     return sim
 
@@ -220,6 +233,10 @@ def run_skill(args, src, robot, names, q, model, report):
     scene = src / "scenes" / f"{args.task}.usda"
     initial = dict(zip(names, q[0]))
     stage = robot.physics(src / "models", initial, args.xml, args.task)
+    if args.arm_mode == "servop" and args.task in DIRECT_TASKS:
+        compliant_pads(stage, robot)
+        report["cartesian_waypoints"] = True
+        report["compliant_pads"] = True
     tracks = ObjectTracks(scene) if args.output else None
     measured = []
     labels = []

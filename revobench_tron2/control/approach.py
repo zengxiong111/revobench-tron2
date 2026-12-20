@@ -17,7 +17,7 @@ STARTS = {
         (-1.632712, -1.946804, 2.690016, -0.970144, -0.021201, 0.085788, -1.114839),
     ),
     "insert_pipette": (
-        (-0.021837, -0.108731, -0.014641),
+        (-0.021837, -0.056731, -0.014641),
         (-1.473734, 0.828684, -2.400468, -1.325406, 0.181400, 0.754058, 0.827081),
         (-1.006094, -0.932434, 1.471755, -1.179934, 0.564232, 0.510412, -0.356363),
     ),
@@ -37,7 +37,7 @@ STARTS = {
         (-0.711419, -1.516245, 1.721154, -1.547707, 0.250152, 0.480996, -1.023810),
     ),
     "real2sim_desk_tidy": (
-        (-0.067065, -0.064852, -0.354832),
+        (-0.043065, -0.002852, -0.294832),
         (-2.841506, 2.048246, -3.045038, -1.774409, -1.202959, 0.608902, -0.152618),
         (-1.156673, -0.602906, 1.636403, -0.904169, 0.571750, 0.268252, -0.443133),
     ),
@@ -47,7 +47,7 @@ STARTS = {
         (-0.831887, -1.175039, 1.418157, -1.441169, 0.427777, 0.785398, -0.404164),
     ),
     "swap_dslr_lens": (
-        (-0.166287, -0.153427, 0.217678),
+        (-0.166287, -0.103427, 0.217678),
         (-1.008132, 0.333551, -1.377051, -1.137784, -0.995954, 0.687756, -0.068252),
         (-0.885144, -0.878458, 0.009008, -0.126365, 1.745329, -0.328171, -0.704869),
     ),
@@ -96,14 +96,21 @@ LIDS = {
         (0.004, 0.004, -0.002),
     ),
 }
-HAMMER = Pickup(0.887, 0.18, (-0.16, -0.13, -0.20), (-0.125, 0, -0.044), (0, 0, 0.018))
-PAPER = Pickup(0.947, 0.075, (0, 0, 0), (0, 0, 0), (0.004, -0.004, 0.029))
+HAMMER = Pickup(
+    0.887, 0.18, (-0.16, -0.13, -0.20), (-0.125, 0, -0.044), (0.004, 0.006, 0.002)
+)
+PAPER = Pickup(0.947, 0.075, (0, 0, 0), (0, 0, 0), (0.002, 0.005, 0.034))
+PHONE = Pickup(
+    1.003, 0.103, (-0.20, -0.09, -0.16), (-0.0747, 0.082, -0.0264), (0, -0.001, 0)
+)
+PIPETTE = Pickup(0.985, 0.08, (0, 0, 0), (0, 0, 0), (0, 0.004, 0), side=0)
+BRACE = Pickup(1.01, 0.1, (0, 0, 0), (0, 0, 0), (0, 0.001, 0), side=0)
 KEY = Pickup(0.985, 0.095, (0.145, -0.014, -0.071), (-0.081, 0.042, -0.10), (0, 0, 0))
 LENS = Pickup(
     0.975, 0.038, (0.026, 0.18, 0.265), (-0.079, 0.02, -0.117), (0.008, 0, 0.006)
 )
 CAMERA = Pickup(
-    0.896, 0.108, (-0.26, -0.05, -0.13), (0, 0, 0), (-0.034, -0.018, 0.050), side=0
+    0.896, 0.108, (-0.21, -0.05, -0.13), (0.12, 0.09, -0.046), (0, 0.001, 0.012), side=0
 )
 
 
@@ -113,11 +120,22 @@ def align_pickup(task, goal, label):
             LIDS[task].apply(goal)
         elif label in ("Grasping", "Lifting lid", "Lowering lid", "Releasing"):
             LIDS[task].apply(goal, locked=True)
+    elif task == "insert_pipette" and label in (
+        "Lowering",
+        "Grasping",
+        "Holding",
+        "Lifting",
+    ):
+        # Approach the exposed shaft on the far side of the stand edge.
+        PIPETTE.apply(goal)
     elif task == "hammer" and label in ("Reaching", "Lowering", "Grasping", "Lifting"):
         HAMMER.apply(goal)
-    elif task == "real2sim_desk_tidy" and label in ("Lower", "Grip", "Lift"):
+    elif task == "real2sim_desk_tidy" and label in ("Lower", "Descend", "Grip", "Lift"):
         if goal[1, 1, 3] < 0.37:
             PAPER.apply(goal)
+        elif goal[1, 1, 3] >= 0.50 and label != "Lower":
+            # Rotate around the top of the phone on the far side of the desk.
+            PHONE.apply(goal)
     elif task == "solve_burr_puzzle" and label in (
         "Lower",
         "Reach left",
@@ -128,6 +146,7 @@ def align_pickup(task, goal, label):
         "Hold clear",
         "Lift",
     ):
+        BRACE.apply(goal)
         KEY.apply(goal)
     elif task == "swap_dslr_lens" and label not in ("Prepare", "Reach"):
         LENS.apply(goal)
@@ -137,12 +156,47 @@ def align_pickup(task, goal, label):
 def finger_targets(task, command, item=None):
     """Leave the native interpolation state intact, including both arm seeds."""
     if task == "real2sim_desk_tidy" and item in ("paper_ball_1", "paper_ball_2"):
-        # Shorten the open finger span over neighbouring paper. Fade to
-        # the exact native closed grip as thumb opposition reaches 1.4 rad.
+        # Keep open fingers clear of the neighbour, then reduce squeeze
+        # to avoid ejecting the paper as the thumb closes.
         target = command.copy()
         right = target[1, 7:]
         weight = np.clip(min((right[0] - 0.35) / 0.8, (1.4 - right[0]) / 0.25), 0, 1)
         right[5:].reshape(4, 4)[:, 1:] += weight * np.array([0.40, 0.42, 0.27])
+        closed = np.clip((right[0] - 1.15) / 0.25, 0, 1)
+        right[1:5] -= closed * np.array([0.24, 0.22, 0.12, 0.12])
+        right[5:].reshape(4, 4)[:, 1:] -= closed * np.array([0.33, 0.18, 0.10])
+        return target
+    if task == "kitchen":
+        # Oppose the index pad with the thumb as index PIP flexes.
+        target = command.copy()
+        right = target[1, 7:]
+        weight = np.clip((right[7] - 0.27) / 0.32, 0, 1)
+        right[[2, 6, 7]] += weight * np.array([0.055, 0.035, 0.06])
+        return target
+    if task == "insert_pipette":
+        # Curl the index MCP towards the shaft and flatten its distal pad.
+        target = command.copy()
+        left = target[0, 7:]
+        weight = np.clip((left[2] - 0.37) / 0.235, 0, 1)
+        left[[5, 6, 7, 8, 10, 11]] += weight * np.array(
+            [-0.025, 0.17, -0.095, -0.12, -0.048, -0.015]
+        )
+        return target
+    if task == "hammer":
+        # Wrap the middle finger under the angled handle as index PIP closes.
+        target = command.copy()
+        right = target[1, 7:]
+        weight = np.clip((right[7] - 0.15) / (1.57 - 0.15), 0, 1)
+        right[[1, 2, 3, 6, 10, 11, 12]] += weight * np.array(
+            [0.12, 0.12, -0.10, -0.06, -0.10, 0.18, 0.20]
+        )
+        return target
+    if task == "swap_dslr_lens":
+        # Limit the left thumb sweep towards the tabletop during the brace.
+        target = command.copy()
+        left = target[0, 7:]
+        weight = np.clip((left[1] - 0.04) / 0.50, 0, 1)
+        left[:5] -= weight * np.array([0.18, 0.24, 0.15, 0.36, 0.32])
         return target
     if task not in LIDS:
         return command

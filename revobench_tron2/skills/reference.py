@@ -8,6 +8,7 @@ import numpy as np
 from pxr import Sdf, Usd
 
 from revobench_tron2.control.plant import finger_names
+from revobench_tron2.skills.palms import DIRECT_TASKS
 
 
 def controllers():
@@ -96,10 +97,13 @@ def reference(
     edits = layer.GetSessionLayer()
     layer.SetEditTarget(edits)
     spin = name == "pen_spin"
+    reset_only = initial_only and name in DIRECT_TASKS
     sim = (
         PenSpin(layer, edits)
         if spin
-        else Manipulation(layer, edits, name, catalog[name])
+        else Manipulation(
+            layer, edits, name, (lambda _: None) if reset_only else catalog[name]
+        )
     )
     try:
         if model is not None and not spin:
@@ -112,7 +116,8 @@ def reference(
         poses = []
         positions = []
         labels = []
-        for phase in sequence(sim, name, text, faces):
+        # Read the reset state without starting native planning.
+        for phase in ("Reset",) if reset_only else sequence(sim, name, text, faces):
             if model is not None and not spin:
                 model["commands"].append(sim.target.copy())
             poses.append(sim.hand.get_link_transforms()[0, palms].copy())

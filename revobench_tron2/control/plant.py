@@ -129,3 +129,39 @@ def attached(stage, xml, q):
         if sim.get_attached_stage() == sid.ToLongInt():
             sim.detach_stage()
         UsdUtils.StageCache.Get().Erase(sid)
+
+
+def compliant_pads(stage, robot):
+    """Match RevoBench rubber compliance on the ten distal pads only."""
+    from pxr import PhysxSchema, UsdPhysics, UsdShade
+
+    from revobench_tron2.assembly import ROBOT
+
+    mat = UsdShade.Material.Define(stage, "/FingertipRubber")
+    surface = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
+    surface.CreateStaticFrictionAttr(1.2)
+    surface.CreateDynamicFrictionAttr(1.0)
+    pad = PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim())
+    pad.CreateCompliantContactStiffnessAttr(280.0)
+    pad.CreateCompliantContactDampingAttr(20.0)
+    for body in fingertip_shapes(robot):
+        prim = stage.GetPrimAtPath(f"{ROBOT}/{body}")
+        UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, materialPurpose="physics")
+
+
+def fingertip_shapes(robot):
+    """Enumerate collision prims in the same order as Assembly.geometry."""
+    for side in ("left", "right"):
+        for digit in ("thumb", "index", "middle", "ring", "little"):
+            body = f"{side}_{digit}_DIP_Link"
+            meshes = [
+                m for link, _ in robot.parts[body] for m in link.findall("collision")
+            ]
+            indices = [
+                i
+                for i, m in enumerate(meshes)
+                if "rubber" in m.find("geometry/mesh").get("filename").lower()
+            ]
+            if len(indices) != 1:
+                raise ValueError(f"Expected one rubber collision shape on {body}")
+            yield f"{body}/collision_{indices[0]}"

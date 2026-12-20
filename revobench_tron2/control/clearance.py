@@ -37,9 +37,12 @@ class SceneGuard:
             fixed.extend(["/glassware", "/Rest0", "/Rest2"])
         self.obstacles = [p for p in fixed if stage.GetPrimAtPath(p)]
         # The left thumb sweeps below the palm as the camera brace closes.
-        table_margin = 0.015 if task == "swap_dslr_lens" else 0.002
+        margin = 0.004 if task == "swap_dslr_lens" else 0.002
         self.boxes = [
-            (bounds(stage, p), 0.013 if p == "/Stand" else table_margin)
+            (
+                bounds(stage, p),
+                0.013 if p == "/Stand" and task != "insert_pipette" else margin,
+            )
             for p in self.obstacles
             if p in ("/Table", "/Stand")
         ]

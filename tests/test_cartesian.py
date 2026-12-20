@@ -207,6 +207,7 @@ class LiveModeTests(TestCase):
         )
         report = {}
         with (
+            patch.object(live, "compliant_pads") as pads,
             patch.object(live, "Payload"),
             patch.object(live, "SceneGuard") as guard,
             patch.object(live, "attached", return_value=nullcontext((plant, None))),
@@ -221,6 +222,7 @@ class LiveModeTests(TestCase):
             driver.return_value.error.return_value = (np.zeros(2), np.zeros(2))
             live.run_skill(args, Path("."), robot, names, q, {}, report)
         self.assertTrue(report["skill_passed"])
+        pads.assert_called_once_with(robot.physics.return_value, robot)
         self.assertEqual(report["executed_frames"], 3)
         self.assertEqual(sim.hand.set_dof_position_targets.call_count, 3)
         self.assertEqual(

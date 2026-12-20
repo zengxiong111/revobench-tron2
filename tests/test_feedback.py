@@ -108,7 +108,7 @@ class FeedbackTests(TestCase):
         self.assertLess(output[1, 16], 0)
         np.testing.assert_array_equal(finger_targets("cup_hang", q), q)
 
-    def test_desk_approach_keeps_the_native_closed_grip(self):
+    def test_desk_reduces_squeeze_only_for_paper(self):
         q = np.zeros((2, 28))
         q[1, 7] = 1.15
         paper = finger_targets("real2sim_desk_tidy", q, "paper_ball_2")
@@ -117,9 +117,10 @@ class FeedbackTests(TestCase):
             finger_targets("real2sim_desk_tidy", q, "smartphone"), q
         )
         q[1, 7] = 1.4
-        np.testing.assert_array_equal(
-            finger_targets("real2sim_desk_tidy", q, "paper_ball_2"), q
-        )
+        q[1, 13:16] = [1.3, 1.3, 0.88]
+        paper = finger_targets("real2sim_desk_tidy", q, "paper_ball_2")
+        np.testing.assert_allclose(paper[1, 13:16], [0.97, 1.12, 0.78])
+        np.testing.assert_array_equal(q[1, 13:16], [1.3, 1.3, 0.88])
 
     def test_arrival_keeps_unmodified_goal_error(self):
         self.stream.errors = []

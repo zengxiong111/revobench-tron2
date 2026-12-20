@@ -83,9 +83,11 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 
 Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
+The [eight-task grasp retest](docs/grasps.md) in `0.6.0` uses direct palm waypoints with official ServoP, compliant fingertips and revised grasps. Revo3 mass, inertia and PACE drive parameters are unchanged. Full passes changed from 0/24 to 8/24. Mean position RMSE was 9.54 → 10.35 mm against commands and 14.77 → 14.12 mm against policy requests.
+
 The [nine ServoP retests](docs/skills.md#arrival) in `0.5.1` cover the previously timed-out grasps. First arrivals passed in 9/9 tasks and 1/9 passed the full native check. Three were within both tolerances of the original policy at that decision. Mean position RMSE against commanded palms changed from 14.19 to 9.59 mm. Including two additional trials per task, 3/27 runs completed, all kettle lid lifts. These results are separate from the full suite below.
 
-The [eight-task failure analysis](docs/postgrip.md) compares the original robot and TRON2 after the palm checks passed. It covers grasp contact, wrist limits and native planning failures. The experimental finger drive and pad settings are diagnostic only.
+The [eight-task failure analysis](docs/postgrip.md) compares the original robot and TRON2 after the palm checks passed. It covers grasp contact, wrist limits and native planning failures. The experimental finger drive settings were used only for diagnosis.
 
 The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09a` with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs. A separate retest passed after slowing peg insertion. The comparison retains the original trial.
 
@@ -148,7 +150,7 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 <a id="validation"></a>
 ## Validation
 
-Thirty-four offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+Forty offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | ServoP | ServoJ |
 | --- | --- | --- | --- |
