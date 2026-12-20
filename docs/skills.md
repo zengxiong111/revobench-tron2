@@ -83,6 +83,8 @@ Relative to the unmodified policy, first errors were 19.57 → 17.03 mm and 5.42
 
 The table uses the first simulation per task. Two more simulations per task brought the totals to 27/27 first arrivals, 38/38 observed checks and 3/27 completions (11.11%). Only the kettle passed all three times. Every other task went 0/3. Desk tidying lost the paper twice and missed the bin once. In the burr puzzle the frame shifted, the grip slipped or the key stayed in the frame. All other outcomes repeated. This small sample measures repeatability at the default inputs. The other 23 tasks and hardware were not retested.
 
+See [failures after palm arrival](postgrip.md) for all eight remaining tasks, contact measurements and comparisons with the original robot.
+
 <a id="results"></a>
 ## Per-task validation
 

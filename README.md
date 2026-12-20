@@ -85,6 +85,8 @@ Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 3
 
 The [nine ServoP retests](docs/skills.md#arrival) in `0.5.1` cover the previously timed-out grasps. First arrivals passed in 9/9 tasks and 1/9 passed the full native check. Three were within both tolerances of the original policy at that decision. Mean position RMSE against commanded palms changed from 14.19 to 9.59 mm. Including two additional trials per task, 3/27 runs completed, all kettle lid lifts. These results are separate from the full suite below.
 
+The [eight-task failure analysis](docs/postgrip.md) compares the original robot and TRON2 after the palm checks passed. It covers grasp contact, wrist limits and native planning failures. The experimental finger drive and pad settings are diagnostic only.
+
 The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09a` with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs. A separate retest passed after slowing peg insertion. The comparison retains the original trial.
 
 | Action | What to expect |
