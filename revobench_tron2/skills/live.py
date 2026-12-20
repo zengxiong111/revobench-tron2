@@ -224,6 +224,20 @@ def bind(args, scene, model, plant, tensor, robot):
                 pass
 
             task = MountedCup
+        elif args.task == "swap_dslr_lens" and args.arm_mode == "servop":
+
+            class MountedLens(task):
+                def run(self, s, index):
+                    self.target = "85mm" if index else "50mm"
+                    yield from super().run(s, index)
+
+                def twist(self, s, angle, label):
+                    # Stop before wrist saturation tilts the unlocked lens.
+                    yield from super().twist(
+                        s, 58 if label == "Unlock" else angle, label
+                    )
+
+            task = MountedLens
         sim.task = task(sim)
 
     return sim
@@ -352,6 +366,7 @@ def run_skill(args, src, robot, names, q, model, report):
             def step(command, label):
                 nonlocal previous_label, last_goal, last_requested, extra
                 goal = palms = None
+                item = getattr(getattr(sim, "task", None), "target", None)
                 if cartesian:
                     # Follow the live policy even when contact changes phase timing.
                     palms = stationary if command is None else sim.palms(command)
@@ -360,7 +375,7 @@ def run_skill(args, src, robot, names, q, model, report):
                             center, rotation = dice_frame(side)
                             palm[:3, 3] = center + rotation.apply(palm[:3, 3] - center)
                             palm[:3, :3] = rotation.as_matrix() @ palm[:3, :3]
-                    goal = guard.route(palms, cartesian.measured(), label)
+                    goal = guard.route(palms, cartesian.measured(), label, item)
                     if label != previous_label and label in GRASPS:
                         if last_goal is None:
                             last_goal, last_requested = goal, palms
@@ -410,11 +425,7 @@ def run_skill(args, src, robot, names, q, model, report):
                     sim.target = command
                     sim.hand.virtual = command
                     targets = (
-                        finger_targets(
-                            args.task,
-                            command,
-                            getattr(getattr(sim, "task", None), "target", None),
-                        )
+                        finger_targets(args.task, command, item, palms=palms)
                         if cartesian
                         else command
                     )

@@ -97,7 +97,7 @@ LIDS = {
     ),
 }
 HAMMER = Pickup(
-    0.887, 0.18, (-0.16, -0.13, -0.20), (-0.125, 0, -0.044), (0.004, 0.006, 0.002)
+    0.887, 0.18, (-0.16, -0.13, -0.20), (-0.125, 0, -0.044), (0.004, 0.004, 0.0)
 )
 PAPER = Pickup(0.947, 0.075, (0, 0, 0), (0, 0, 0), (0.002, 0.005, 0.034))
 PHONE = Pickup(
@@ -106,15 +106,54 @@ PHONE = Pickup(
 PIPETTE = Pickup(0.985, 0.08, (0, 0, 0), (0, 0, 0), (0, 0.004, 0), side=0)
 BRACE = Pickup(1.01, 0.1, (0, 0, 0), (0, 0, 0), (0, 0.001, 0), side=0)
 KEY = Pickup(0.985, 0.095, (0.145, -0.014, -0.071), (-0.081, 0.042, -0.10), (0, 0, 0))
+# Account for the bar rolling towards +Y as the opposing pads separate.
+SADDLE = Pickup(0.967, 0.065, (0, 0, 0), (0, 0, 0), (0, -0.006, 0))
+POST = Pickup(1.0, 0.054, (0, 0, 0), (0, 0, 0), (0.005, -0.005, 0))
 LENS = Pickup(
-    0.975, 0.038, (0.026, 0.18, 0.265), (-0.079, 0.02, -0.117), (0.008, 0, 0.006)
+    0.975, 0.038, (0.026, 0.18, 0.265), (-0.079, 0.02, -0.117), (-0.003, -0.004, 0.011)
 )
 CAMERA = Pickup(
-    0.896, 0.108, (-0.21, -0.05, -0.13), (0.12, 0.09, -0.046), (0, 0.001, 0.012), side=0
+    0.896,
+    0.108,
+    (-0.21, -0.05, -0.13),
+    (0.12, 0.09, -0.046),
+    (0.004, 0.002, 0.015),
+    side=0,
 )
 
 
-def align_pickup(task, goal, label):
+def _smooth(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _desk(goal, label, item):
+    _, y, z = goal[1, :3, 3]
+    if label in ("Lower", "Descend", "Grip", "Lift"):
+        if item in ("paper_ball_1", "paper_ball_2"):
+            PAPER.apply(goal)
+        elif item == "smartphone":
+            PHONE.apply(goal)
+    if item == "smartphone":
+        # Pass above the tilted phone before bringing the little finger down.
+        if label == "Approach":
+            goal[1, 2, 3] += 0.066 * _smooth((y - 0.36) / 0.215)
+        elif label == "Descend":
+            goal[1, 2, 3] += 0.066 * _smooth((z - 1.004) / 0.114)
+    elif item == "over_ear_headphones":
+        # Lower the arch onto the stand before opening the hand.
+        if label in ("Hang", "Check"):
+            weight = _smooth((y - 0.435) / 0.069)
+        elif label in ("Relax", "Release", "Rest"):
+            weight = 1.0
+        elif label == "Clear":
+            weight = _smooth((y - 0.400) / 0.065)
+        else:
+            return
+        goal[1, :3, 3] += weight * np.array([0.004, 0.036, -0.055])
+
+
+def align_pickup(task, goal, label, item=None, *, post=False):
     if task in LIDS:
         if label in ("Lowering hand", "Withdrawing"):
             LIDS[task].apply(goal)
@@ -130,12 +169,21 @@ def align_pickup(task, goal, label):
         PIPETTE.apply(goal)
     elif task == "hammer" and label in ("Reaching", "Lowering", "Grasping", "Lifting"):
         HAMMER.apply(goal)
-    elif task == "real2sim_desk_tidy" and label in ("Lower", "Descend", "Grip", "Lift"):
-        if goal[1, 1, 3] < 0.37:
-            PAPER.apply(goal)
-        elif goal[1, 1, 3] >= 0.50 and label != "Lower":
-            # Rotate around the top of the phone on the far side of the desk.
-            PHONE.apply(goal)
+    elif task == "real2sim_desk_tidy":
+        _desk(goal, label, item)
+    elif task == "solve_burr_puzzle" and post:
+        if label in ("Lower", "Pinch", "Extract post", "Hold clear"):
+            POST.apply(goal)
+    elif task == "solve_burr_puzzle" and label in (
+        "Align",
+        "Steady",
+        "Release key",
+        "Withdraw right",
+        "Settle",
+        "Raise",
+        "Clear frame",
+    ):
+        SADDLE.apply(goal)
     elif task == "solve_burr_puzzle" and label in (
         "Lower",
         "Reach left",
@@ -149,11 +197,19 @@ def align_pickup(task, goal, label):
         BRACE.apply(goal)
         KEY.apply(goal)
     elif task == "swap_dslr_lens" and label not in ("Prepare", "Reach"):
-        LENS.apply(goal)
         CAMERA.apply(goal)
+        if item != "85mm" and label in ("Lower", "Gripping", "Seat", "Clamp"):
+            # Roll about the mount as the pads descend. Preserve room for
+            # the right wrist to turn the bayonet while maintaining its axis.
+            t = np.clip((1.013 - goal[1, 2, 3]) / 0.038, 0, 1)
+            LENS.apply(goal)
+            r = Rotation.from_rotvec(t * np.array([0.052, 0.31, -0.18]))
+            off = goal[1, :3, 3] - [-0.065, 0.475, 0.89]
+            goal[1, :3, 3] += r.apply(off) - off
+            goal[1, :3, :3] = r.as_matrix() @ goal[1, :3, :3]
 
 
-def finger_targets(task, command, item=None):
+def finger_targets(task, command, item=None, *, palms=None):
     """Leave the native interpolation state intact, including both arm seeds."""
     if task == "real2sim_desk_tidy" and item in ("paper_ball_1", "paper_ball_2"):
         # Keep open fingers clear of the neighbour, then reduce squeeze
@@ -190,6 +246,18 @@ def finger_targets(task, command, item=None):
         right[[1, 2, 3, 6, 10, 11, 12]] += weight * np.array(
             [0.12, 0.12, -0.10, -0.06, -0.10, 0.18, 0.20]
         )
+        # Flatten the two distal pads as they come under the handle.
+        contact = np.clip((command[1, 14] - 0.35) / 1.2, 0, 1)
+        right[[6, 7, 8, 10, 11, 12]] += contact * np.array(
+            [0.055, -0.04, -0.23, 0.04, -0.07, -0.24]
+        )
+        if palms is not None:
+            # As the handle clears the table, take up slack without increasing
+            # squeeze during initial contact. Use the uncorrected lift height.
+            lift = np.clip((palms[1, 2, 3] - 0.933) / 0.043, 0, 1)
+            right[[1, 6, 8, 10, 12]] += (
+                contact * lift * np.array([0.03, 0.023, 0.065, 0.045, 0.12])
+            )
         return target
     if task == "swap_dslr_lens":
         # Limit the left thumb sweep towards the tabletop during the brace.
@@ -197,6 +265,10 @@ def finger_targets(task, command, item=None):
         left = target[0, 7:]
         weight = np.clip((left[1] - 0.04) / 0.50, 0, 1)
         left[:5] -= weight * np.array([0.18, 0.24, 0.15, 0.36, 0.32])
+        if item != "85mm":
+            right = target[1, 7:]
+            wrap = np.clip((right[7] - 0.20) / 0.651, 0, 1)
+            right[[2, 6, 7, 10, 11]] += wrap * np.array([0.06, 0.18, 0.16, 0.13, 0.12])
         return target
     if task not in LIDS:
         return command

@@ -73,6 +73,88 @@ class FeedbackTests(TestCase):
         self.assertEqual(list(event["hands"]), ["right"])
         self.assertAlmostEqual(event["hands"]["right"]["mm"], 7.4)
 
+    def test_lens_offset_turns_with_the_grip(self):
+        guard = SceneGuard.__new__(SceneGuard)
+        guard.task, guard.hulls, guard.adjustment = "swap_dslr_lens", [], 0
+        raw = self.goal.copy()
+        raw[1, :3, 3] = [0.015, 0.455, 0.975]
+        grip = guard.route(raw, raw, "Clamp")
+        turn = np.eye(4)
+        turn[:3, :3] = Rotation.from_euler("z", 60, degrees=True).as_matrix()
+        turn[:3, 3] = [0.32, 0.24, 0]
+        moved = raw.copy()
+        moved[1] = turn @ raw[1]
+        for phase in ("Unlock", "Settle", "Lift", "Hold"):
+            out = guard.route(moved, raw, phase)
+            np.testing.assert_allclose(out[1], turn @ grip[1], atol=1e-10)
+        guard.route(moved, raw, "Reach 85mm")
+        np.testing.assert_allclose(guard.route(raw, raw, "Hold", "85mm")[1], raw[1])
+
+    def test_post_lower_does_not_reuse_the_key_grasp(self):
+        guard = SceneGuard.__new__(SceneGuard)
+        guard.task, guard.hulls, guard.adjustment = "solve_burr_puzzle", [], 0
+        raw = self.goal.copy()
+        raw[1, 2, 3] = 0.985
+        guard.route(raw, raw, "Approach")
+        self.assertFalse(np.allclose(guard.route(raw, raw, "Lower")[1], raw[1]))
+        guard.route(raw, raw, "Approach post")
+        lower = guard.route(raw, raw, "Lower")
+        np.testing.assert_allclose(lower[1, :3, :3], raw[1, :3, :3])
+        np.testing.assert_allclose(lower, guard.route(raw, raw, "Pinch"))
+
+    def test_phone_approach_clears_the_top_then_blends_out(self):
+        guard = SceneGuard.__new__(SceneGuard)
+        guard.task, guard.hulls, guard.adjustment = "real2sim_desk_tidy", [], 0
+        raw = self.goal.copy()
+        raw[1, :3, 3] = [0.19, 0.59, 1.118]
+        approach = guard.route(raw, raw, "Approach", "smartphone")
+        self.assertGreater(approach[1, 2, 3], raw[1, 2, 3] + 0.05)
+        np.testing.assert_allclose(
+            approach, guard.route(raw, raw, "Descend", "smartphone")
+        )
+        np.testing.assert_allclose(
+            guard.route(raw, raw, "Approach", "paper_ball_1"), raw
+        )
+        raw[1, 2, 3] = 1.003
+        np.testing.assert_allclose(
+            guard.route(raw, raw, "Descend", "smartphone"),
+            guard.route(raw, raw, "Grip", "smartphone"),
+        )
+
+    def test_wrap_profiles_preserve_native_commands(self):
+        raw = np.zeros((2, 28))
+        raw[1, 14] = 1.57
+        saved = raw.copy()
+        hammer = finger_targets("hammer", raw)
+        self.assertLess(hammer[1, 15], raw[1, 15])
+        self.assertLess(hammer[1, 19], raw[1, 19])
+        np.testing.assert_array_equal(hammer[0], raw[0])
+        lifted = self.goal.copy()
+        lifted[1, 2, 3] = 1.1
+        loaded = finger_targets("hammer", raw, palms=lifted)
+        self.assertAlmostEqual(loaded[1, 19] - hammer[1, 19], 0.12)
+        lens = finger_targets("swap_dslr_lens", raw, "50mm")
+        self.assertGreater(lens[1, 13], raw[1, 13])
+        np.testing.assert_array_equal(
+            finger_targets("swap_dslr_lens", raw, "85mm")[1], raw[1]
+        )
+        np.testing.assert_array_equal(raw, saved)
+
+    def test_lens_offset_fades_only_after_release(self):
+        guard = SceneGuard.__new__(SceneGuard)
+        guard.task, guard.hulls, guard.adjustment = "swap_dslr_lens", [], 0
+        raw = self.goal.copy()
+        raw[1, :3, 3] = [-0.05, 0.355, 0.975]
+        grip = guard.route(raw, raw, "Clamp")
+        for label in ("Dock", "Release", "Withdraw"):
+            np.testing.assert_allclose(
+                guard.route(raw, raw, label)[1], grip[1], atol=1e-10
+            )
+        raw[1, 2, 3] += 0.12
+        np.testing.assert_allclose(
+            guard.route(raw, raw, "Withdraw")[1], raw[1], atol=1e-10
+        )
+
     def test_pickup_adjustment_is_local_and_keeps_policy_poses(self):
         guard = SceneGuard.__new__(SceneGuard)
         guard.task = "lift_kettle_lid"

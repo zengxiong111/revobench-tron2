@@ -74,6 +74,25 @@ class PalmActions:
             yaw = np.array([0.0, 0.0, 0.55])
             delta = Rotation.from_rotvec(yaw).apply(off) - off
             goal = self.shift(goal, [delta, [0, 0, 0]], [yaw, [0, 0, 0]])
+        elif item == "over_ear_headphones" and label == "Relax":
+            # Unhook the thumb below the arch before extending the fingers.
+            goal = goal.copy()
+            goal[1, 7:12] = [1.25, 0.04, 0.05, 0.05, 0.03]
+            ticks = 14
+        elif item == "over_ear_headphones" and label == "Release":
+            # Pull away from the arch with the fingers still curled, then
+            # open at the new pose. The native support checks run afterwards.
+            release = self.shift(goal, [[0, 0, 0], [0.035, -0.02, 0.018]])
+            clear = release.copy()
+            clear[1, 7:] = self.target[1, 7:]
+            yield from super().move(clear, 32, label)
+            goal = release
+            ticks = 30
+        elif item == "over_ear_headphones" and label == "Rest":
+            goal = self.target
+        elif item == "smartphone" and label in ("Relax", "Release"):
+            # Finish opening while the phone is still settling on the pad.
+            ticks = 9 if label == "Relax" else 12
         elif (
             item
             in ("paper_ball_1", "paper_ball_2", "smartphone", "over_ear_headphones")

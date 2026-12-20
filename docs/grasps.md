@@ -1,57 +1,82 @@
 # ServoP grasp retest for eight tasks
 
-[简体中文](grasps.zh-CN.md) · [Skill guide](skills.md#run) · [Baseline analysis](postgrip.md)
+[简体中文](grasps.zh-CN.md) · [Skill guide](skills.md#run) · [Earlier diagnosis](postgrip.md)
 
-Full passes across eight previously failing tasks changed from **0/24** to **8/24** (33.3%). 4 tasks passed at least once and 1 passed all three trials.
+Full passes across eight tasks were **8/24 → 12/24** (33.3% → 50.0%). The four revised tasks recorded **0/12 → 3/12** and the four unchanged tasks recorded **8/12 → 9/12**.
 
-[Errors and passes](#metrics) · [Trial outcomes](#trials) · [Palm and contact control](#control) · [Reproduction and limits](#repeat)
+[Errors and passes](#metrics) · [Four revisions](#fixes) · [Trial outcomes](#trials) · [Palm and contact control](#control) · [Reproduction and limits](#repeat)
 
 <a id="metrics"></a>
 ## Errors and passes
 
-The baseline uses 24 saved runs. The retest ran 24 fresh trials with the same default inputs and controller. Tuning runs are excluded. Arrows run from `f23ccdc` to `0.6.0`. Each row averages three independent trials. The total weights all 24 trials equally. Distances are in mm and angles in degrees.
+Arrows run from `f686753` to `0.6.1`. The baseline uses the 24 saved runs. The retest used the same default inputs and official controller for 24 new runs with a fresh VM per trial. Both sets exclude tuning runs. Positions are in mm and angles in degrees.
 
 | Task | Full passes | Command RMSE | Policy RMSE | First position | First angle ° |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `cup_hang` | 0/3 → 1/3 | 6.99 → 5.05 | 6.99 → 5.05 | 3.24 → 3.28 | 1.00 → 1.00 |
-| `hammer` | 0/3 → 0/3 | 14.65 → 13.95 | 24.01 → 20.76 | 1.95 → 2.39 | 1.79 → 1.63 |
-| `insert_pipette` | 0/3 → 2/3 | 5.05 → 4.43 | 9.52 → 4.39 | 4.82 → 3.25 | 1.98 → 1.68 |
-| `kitchen` | 0/3 → 2/3 | 6.51 → 7.14 | 6.51 → 7.14 | 1.01 → 0.95 | 1.44 → 1.45 |
-| `lift_pot_lid` | 0/3 → 3/3 | 7.10 → 6.30 | 7.14 → 6.38 | 2.49 → 3.07 | 1.38 → 1.47 |
-| `real2sim_desk_tidy` | 0/3 → 0/3 | 8.76 → 9.84 | 11.31 → 13.24 | 4.00 → 5.46 | 1.85 → 2.59 |
-| `solve_burr_puzzle` | 0/3 → 0/3 | 12.63 → 11.20 | 19.19 → 16.85 | 5.48 → 5.49 | 1.62 → 1.64 |
-| `swap_dslr_lens` | 0/3 → 0/3 | 14.65 → 24.90 | 33.46 → 39.17 | 5.39 → 5.59 | 1.83 → 2.54 |
-| Overall | 0/24 → 8/24 | 9.54 → 10.35 | 14.77 → 14.12 | 3.55 → 3.68 | 1.61 → 1.75 |
+| `cup_hang` | 1/3 → 0/3 | 5.05 → 4.99 | 5.05 → 4.99 | 3.28 → 3.25 | 1.00 → 1.00 |
+| `hammer` | 0/3 → 0/3 | 13.95 → 13.52 | 20.76 → 19.61 | 2.39 → 2.28 | 1.63 → 1.65 |
+| `insert_pipette` | 2/3 → 3/3 | 4.43 → 5.19 | 4.39 → 5.17 | 3.25 → 3.30 | 1.68 → 1.68 |
+| `kitchen` | 2/3 → 3/3 | 7.14 → 7.13 | 7.14 → 7.13 | 0.95 → 1.19 | 1.45 → 1.40 |
+| `lift_pot_lid` | 3/3 → 3/3 | 6.30 → 6.34 | 6.38 → 6.43 | 3.07 → 3.11 | 1.47 → 1.49 |
+| `real2sim_desk_tidy` | 0/3 → 2/3 | 9.84 → 9.64 | 13.24 → 17.55 | 5.46 → 5.29 | 2.59 → 2.61 |
+| `solve_burr_puzzle` | 0/3 → 0/3 | 11.20 → 11.25 | 16.85 → 17.87 | 5.49 → 5.22 | 1.64 → 1.68 |
+| `swap_dslr_lens` | 0/3 → 1/3 | 24.90 → 14.55 | 39.17 → 38.80 | 5.59 → 4.05 | 2.54 → 1.63 |
+| Revised four | 0/12 → 3/12 | 14.97 → 12.24 | 22.51 → 23.46 | 4.73 → 4.21 | 2.10 → 1.89 |
+| Unchanged four | 8/12 → 9/12 | 5.73 → 5.91 | 5.74 → 5.93 | 2.64 → 2.71 | 1.40 → 1.39 |
+| Overall | 8/24 → 12/24 | 10.35 → 9.07 | 14.12 → 14.69 | 3.68 → 3.46 | 1.75 → 1.64 |
 
 - **Command RMSE** uses the 3D distance from each measured palm to its final target. Each trial takes the root mean square over frames and hands before averaging across trials.
 - **Policy RMSE** uses each live policy request before grasp and collision adjustments. Routes and stopping phases can differ between versions.
 - **First position and angle** compare the active hand at the first pre-grasp decision. Arrival requires two consecutive samples within 6 mm and 3°, with up to 24 hold frames.
 
-Passes across all triggered arrival checks were **35/35 → 42/45**. Mean trial peaks were 30.52 → 36.50 mm for position and 12.65 → 11.04° for orientation. Later phases introduce more checks and change the span of the error measurements.
+Each trial has equal weight. Arrival checks passed were **42/45 → 47/47**. Mean per-run peaks were 36.50 → 36.28 mm and 11.04 → 10.70°. Different stopping phases change the sample window. With three repeats of each default scene, contact and timing variations may also change outcomes for unchanged tasks.
+
+<a id="fixes"></a>
+## Four revisions and measurements
+
+Object replays and arrival records are in trial order. A dash means the phase was never reached.
+
+| Task | Measurement | Before → after |
+| --- | --- | --- |
+| `hammer` | Peak lift, mm | 233.10 / 158.38 / 212.36 → 360.43 / 361.53 / 346.63 |
+| `real2sim_desk_tidy` | Right palm before phone grip, mm | 15.21 / 15.63 / 15.46 → 5.51 / 5.43 / 5.44 |
+| `real2sim_desk_tidy` | Orientation before phone grip, ° | 3.42 / 3.46 / 3.44 → 1.75 / 1.80 / 1.79 |
+| `solve_burr_puzzle` | Key travel, mm | 103.04 / 104.88 / 101.80 → 97.92 / 97.75 / 101.60 |
+| `solve_burr_puzzle` | Frame drift after extraction, mm | 11.35 / 12.73 / 11.65 → 12.12 / 12.14 / 11.93 |
+| `swap_dslr_lens` | Body shift after unlock attempt, mm | 44.23 / 41.48 / 44.21 → 3.57 / 4.93 / 3.99 |
+| `swap_dslr_lens` | Relative bayonet angle, ° | 12.56 / 11.43 / 10.60 → 50.51 / 52.38 / 51.72 |
+| `swap_dslr_lens` | Lens tilt, ° | 1.60 / 1.43 / 1.58 → 1.58 / 1.25 / 1.71 |
+
+1. **Hammer**. The middle finger can lose contact during the initial lift, allowing the handle to slip. The revised grasp shifts the palm and flattens the distal index and middle pads. The fingers tighten progressively at requested palm heights of 0.933–0.976 m. Native clearance, lift and opposing force checks still apply.
+2. **Desk tidy**. The little finger contacted the phone on approach. The approach rises by up to 66 mm and blends out on descent. The hand opens sooner when docking the phone. To avoid dragging the headphones off the stand, the thumb releases before the palm pulls away and the fingers extend.
+3. **Burr puzzle**. The horizontal key rolled towards positive Y on release. The right palm now compensates by up to 6 mm towards negative Y over the saddle. The vertical post has a separate descent to prevent an abrupt loss of the key rotation just before pinching. Extraction must still reach 101 mm with at most 12 mm frame drift.
+4. **Lens swap**. A fixed world offset dragged the camera during wrist rotation. The wrist now carries a local grasp transform with revised finger coverage. A 58° unlock command replaces 85° to limit off-axis travel. The lens must still turn at least 40° relative to the camera with at most 6° tilt. Docking and installation of the 85 mm lens are still required.
+
+Desk tidy passed trials 1 and 3. The headphone arch ended 10.74 and 13.33 mm from the stand target horizontally. Trial 2 passed the arrival check but the phone ended the lift at 834.27 mm, below the required 907.5 mm. Command error decreased slightly, while the detour and later placement phases increased policy error.
+
+Burr trials 1 and 2 stopped during extraction. Trial 3 pulled the key 101.60 mm, then left it at 868.11 mm, 3.11 mm above the 865 mm target and outside the 3 mm tolerance. The absolute direction cosine between the long axis and the slot was 0.98585, below 0.99. No trial reached the post. Only offline tests covered the post transition.
+
+The hammer passed the initial pickup check in every trial. Trials 1 and 2 ended the second raise 353.8 and 354.3 mm above the start and lost the handle during the turn. Trial 3 slipped on the second raise. No trial reached the nail strike. Greater lift does not establish a sustained grasp.
+
+All three lens trials unlocked and lifted the 50 mm lens. In trial 1 the 85 mm lens reached an axial distance of 65.23 mm, outside the allowed 50.5–61.5 mm. The 2.31 mm radial offset and 2.13° tilt were within limits. In trial 2 the 50 mm lens tilted 19.39° after docking, above the 8° limit. Trial 3 completed the swap and lock.
+
+Among the unchanged tasks, cup hanging went from 1/3 to 0/3. Pipette insertion and kitchen each went from 2/3 to 3/3. The pot lid stayed at 3/3. Three of the four additional passes came from revised tasks. Cup tracking error fell slightly, yet the grip or branch was missed. Palm error alone cannot establish success.
 
 <a id="trials"></a>
 ## Trial outcomes
 
-Cells give executed frames and terminal status. Only `Pass` indicates full task success.
+Each cell lists the retest frame count and native terminal status. Only `Pass` counts as full success.
 
 | Task | Trial 1 | Trial 2 | Trial 3 |
 | --- | --- | --- | --- |
-| `cup_hang` | 3006 · `Pass` | 2050 · `Rack displaced` | 2067 · `Missed branch` |
-| `hammer` | 937 · `Hammer slipped` | 817 · `Hammer slipped` | 817 · `Hammer slipped` |
-| `insert_pipette` | 318 · `Incomplete grasp` | 1049 · `Pass` | 1049 · `Pass` |
-| `kitchen` | 3073 · `Pass` | 3073 · `Pass` | 3014 · `Outside bowl` |
-| `lift_pot_lid` | 778 · `Pass` | 778 · `Pass` | 781 · `Pass` |
-| `real2sim_desk_tidy` | 1609 · `Palm arrival timeout before Grip` | 1609 · `Palm arrival timeout before Grip` | 1609 · `Palm arrival timeout before Grip` |
-| `solve_burr_puzzle` | 1179 · `Key not seated in saddle` | 606 · `Frame shifted` | 1180 · `Key not seated in saddle` |
-| `swap_dslr_lens` | 674 · `50mm still locked` | 674 · `50mm still locked` | 674 · `50mm still locked` |
-
-Cup centre error after the turn fell from 28.50–28.87 mm to 1.48–2.93 mm. Only one trial passed the full support check. Maximum lift of the first potato increased from 0.13 mm to 152.57–152.80 mm. An ingredient landed outside the bowl in trial three.
-
-Both paper balls reached the bin in all three desk trials. The right palm still missed the phone command by 15.21–15.63 mm and 3.42–3.46°. Burr key travel reached 103.04 / 104.88 / 101.80 mm against the 101 mm requirement. In trial two the frame shifted 12.73 mm, exceeding the 12 mm limit. In the other two the key did not settle in the saddle.
-
-The first pipette trial failed the three-finger support check. The other two ended with tip offsets of 2.70 / 1.64 mm and depths of 50.19 / 50.22 mm below the rim. Peak hammer lift increased from 0.91–1.14 mm to 158.38–233.10 mm. All three grasps slipped, once on the subsequent raise and twice before the initial lift ended.
-
-Lens swapping accounted for most of the increase in mean command error. Both hands passed the grip check in all three trials, but the 50 mm lens stayed locked. Horizontal body displacement increased from 1.15–1.40 mm at the end of the clamp to 41.48–44.23 mm after the unlock attempt. Command RMSE rose from 14.65 to 24.90 mm for this task. The other seven averaged 8.82 mm before and 8.27 mm after.
+| `cup_hang` | 767 · `Grip missed` | 2067 · `Missed branch` | 2067 · `Missed branch` |
+| `hammer` | 1117 · `Hammer slipped` | 1117 · `Hammer slipped` | 937 · `Hammer slipped` |
+| `insert_pipette` | 1049 · `Pass` | 1049 · `Pass` | 1049 · `Pass` |
+| `kitchen` | 3073 · `Pass` | 3073 · `Pass` | 3073 · `Pass` |
+| `lift_pot_lid` | 783 · `Pass` | 783 · `Pass` | 776 · `Pass` |
+| `real2sim_desk_tidy` | 3221 · `Pass` | 1717 · `Phone slipped` | 3221 · `Pass` |
+| `solve_burr_puzzle` | 606 · `Key still in frame` | 606 · `Key still in frame` | 1194 · `Key not seated in saddle` |
+| `swap_dslr_lens` | 1681 · `Lens off axis` | 1003 · `50mm missed dock` | 2252 · `Pass` |
 
 <a id="control"></a>
 ## Palm planning and compliant contact

@@ -7,6 +7,7 @@ from scipy.spatial.transform import Rotation
 
 from revobench_tron2.assembly import ROBOT
 from revobench_tron2.control.approach import align_pickup
+from revobench_tron2.control.cartesian import interpolate
 
 
 def bounds(stage, path):
@@ -25,6 +26,9 @@ def clearance(points, box, margin=0.002):
 
 
 class SceneGuard:
+    _post = False
+    _grip = None
+
     def __init__(self, stage, plant, tensor, task):
         self.plant = plant
         self.task = task
@@ -72,9 +76,26 @@ class SceneGuard:
                             ids.extend([i] * len(hull))
                 self.hulls.append((np.asarray(ids), np.vstack(points)))
 
-    def route(self, palms, measured, label):
+    def route(self, palms, measured, label, item=None):
         goal = palms.copy()
-        align_pickup(self.task, goal, label)
+        if self.task == "solve_burr_puzzle" and label in ("Approach", "Approach post"):
+            # Both grasps use "Lower" and "Hold clear" for different bars.
+            self._post = label == "Approach post"
+        align_pickup(self.task, goal, label, item, post=self._post)
+        if self.task == "swap_dslr_lens":
+            # The policy turns the uncorrected wrist around the measured mount.
+            # Carry the grasp in the wrist frame so its pivot follows the lens.
+            if label == "Clamp":
+                self._grip = np.linalg.inv(palms[1]) @ goal[1]
+            elif label in ("Prepare", "Reach 85mm"):
+                self._grip = None
+            elif self._grip is not None:
+                goal[1] = palms[1] @ self._grip
+                if label == "Release":
+                    self._release_z = palms[1, 2, 3]
+                elif label == "Withdraw":
+                    t = np.clip((palms[1, 2, 3] - self._release_z) / 0.12, 0, 1)
+                    goal[1] = interpolate(goal, palms, t)[1]
         if self.task == "coffee_handle_turn" and label in (
             "Approaching",
             "Returning home",

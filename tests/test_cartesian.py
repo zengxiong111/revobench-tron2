@@ -218,7 +218,7 @@ class LiveModeTests(TestCase):
         ):
             driver.return_value.metrics.return_value = {}
             guard.return_value.metrics.return_value = {}
-            guard.return_value.route.side_effect = lambda p, actual, phase: p
+            guard.return_value.route.side_effect = lambda p, actual, phase, item: p
             driver.return_value.error.return_value = (np.zeros(2), np.zeros(2))
             live.run_skill(args, Path("."), robot, names, q, {}, report)
         self.assertTrue(report["skill_passed"])

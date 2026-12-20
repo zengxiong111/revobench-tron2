@@ -94,6 +94,35 @@ class PalmTests(TestCase):
             if phase == "Aligning":
                 np.testing.assert_allclose(rot.as_matrix(), requested.as_matrix())
 
+    def test_phone_release_timing_is_item_specific(self):
+        sim = Direct()
+        for item, expected in (("smartphone", (9, 12)), ("paper_ball_1", (22, 26))):
+            sim.task = SimpleNamespace(target=item)
+            for label, ticks, duration in zip(("Relax", "Release"), (22, 26), expected):
+                ((goal, count, _),) = sim.move(sim.home, ticks, label)
+                self.assertEqual(count, duration)
+                np.testing.assert_array_equal(goal, sim.home)
+
+    def test_headphones_clear_before_opening_and_stay_clear(self):
+        sim = Direct()
+        sim.task = SimpleNamespace(target="over_ear_headphones")
+        closed = sim.home.copy()
+        closed[1, 7:] = 1.0
+        ((sim.target, _, _),) = sim.move(closed, 22, "Relax")
+        np.testing.assert_array_equal(closed[1, 7:], 1.0)
+        self.assertLess(sim.target[1, 8], closed[1, 8])
+        release = sim.shift(sim.home, [[0, 0, 0], [0, -0.014, 0.015]])
+        original = release.copy()
+        (clear, _, _), (opened, _, _) = sim.move(release, 55, "Release")
+        np.testing.assert_array_equal(clear[:, 7:], sim.target[:, 7:])
+        np.testing.assert_array_equal(opened[:, 7:], release[:, 7:])
+        np.testing.assert_allclose(sim.palms(clear), sim.palms(opened))
+        self.assertGreater(sim.palms(clear)[1, 0, 3], sim.palms(release)[1, 0, 3])
+        sim.target = opened
+        ((hold, _, _),) = sim.move(release, 18, "Rest")
+        np.testing.assert_array_equal(hold, opened)
+        np.testing.assert_array_equal(release, original)
+
     def test_pipette_roll_preserves_tip_and_idle_hand(self):
         sim = Direct()
         sim.task = SimpleNamespace(target="pipette")
