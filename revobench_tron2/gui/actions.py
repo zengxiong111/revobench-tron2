@@ -95,17 +95,18 @@ class Actions:
 
     def controls(self):
         carton = self.scene == "lift_carton"
+        arm = "ServoP" if self.args.arm_mode == "servop" else "ServoJ"
         self.pose.enabled = (carton or bool(self.args.xml)) and not self.child
         self.pose.text = "Touch carton" if carton else "Run VM"
         self.pose.tooltip = (
             "Kinematic carton grasp"
             if carton
-            else "Experimental dynamics with a fresh local VM and --xml"
+            else f"{arm} dynamics with a fresh local VM and --xml"
         )
         self.run.enabled = (not carton or bool(self.args.xml)) and not self.child
         self.run.text = "Run & play" if carton else "Auto skill"
         self.run.tooltip = (
-            "Requires --xml and a fresh VM"
+            f"{arm} requires --xml and a fresh VM"
             if carton
             else "Run the native reference and play the TRON2 kinematic adaptation"
         )
@@ -200,6 +201,8 @@ class Actions:
             *(["--xml", str(a.xml)] if a.xml else []),
             "--base-y",
             str(a.base_y),
+            "--arm-mode",
+            a.arm_mode,
             "--state-port",
             str(a.state_port),
             "--control-port",
@@ -243,7 +246,7 @@ class Actions:
                 else "Transfer failed"
             )
             if self.scene != "lift_carton":
-                if not report.get("ik_passed"):
+                if report.get("ik_passed") is False:
                     self.error(
                         ValueError(
                             f"IK blocked: {report['max_palm_mm']:.1f} mm, {report['max_palm_deg']:.1f} deg, speed {report['arm_velocity_ratio']:.2f}x"

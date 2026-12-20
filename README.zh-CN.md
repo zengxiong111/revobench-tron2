@@ -81,7 +81,7 @@
 <a id="skills"></a>
 ## 自动操作技能
 
-默认的 `lift_carton` 搬运使用 TRON2-Mani-Sim V2.8.7 控制器。其余 31 项中，27 项通过手臂轨迹检查，7 项通过控制器复测。首次使用可在 GUI 中选择双骰子任务。
+全部 32 个场景的虚拟机实时运行默认使用 TRON2-Mani-Sim V2.8.7 的官方 **ServoP**。建议从双骰子开始。技能指南分别列出了 ServoP、ServoJ 和预览结果。
 
 | 操作 | 预期结果 |
 | --- | --- |
@@ -122,7 +122,7 @@
 3. 回到第一个终端执行默认搬运。查看 `SCENE_RESULT`，打开导出的 USD 并播放时间轴。省略 `--output` 可跳过回放生成。若自定义端口，请分别将 `--state-port` 和 `--control-port` 与虚拟机的 `HIL_STATE_PORT` 和 `HIL_CONTROL_PORT` 对齐。
 
    ```bash
-   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --xml "$XML" --output ../lift_carton.usdc
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --xml "$XML" --output ../lift_carton.usdc
    ```
 
 <a id="control"></a>
@@ -130,22 +130,26 @@
 
 | 模块 | 行为 |
 | --- | --- |
-| [逆运动学](revobench_tron2/kinematics.py) | 读取原始手掌目标，重新求解 TRON2 双臂。物理基座 `base_Link` 固定高于桌面 0.45 m。依据 `world_to_base`，默认桌面、基座与 URDF 根节点的 Z 分别为 0.8225、1.2725 和 0.07215 m。X 为 0 m，`--base-y` 默认为 −0.08 m，偏航角为 +90°。 |
+| [逆运动学](revobench_tron2/kinematics.py) | ServoP 仅以本地逆解初始化仿真双臂。预览与 ServoJ 还会求解完整轨迹。物理基座 `base_Link` 固定高于桌面 0.45 m。依据 `world_to_base`，默认桌面、基座与 URDF 根节点的 Z 分别为 0.8225、1.2725 和 0.07215 m。X 为 0 m，`--base-y` 默认为 −0.08 m，偏航角为 +90°。 |
 | [整机装配](revobench_tron2/assembly.py) | 合并固定连杆后得到 59 个刚体。使用凸包碰撞体、RevoBench 桌面和自由运动的纸箱。42 个手指驱动保持任务的 TOUCH 角度，左手沿用右手对应关节的 PACE 增益。 |
-| [电机闭环](revobench_tron2/control/controller.py) | [CPU PhysX](revobench_tron2/control/plant.py) 按关节名发送 14 个手臂和 2 个头部关节状态。ServoJ 以 60 Hz 控制双臂。桥接目标通信频率为 300 Hz，每 1 ms 仿真时间更新一次电机力矩。 |
-| [搬运流程](revobench_tron2/skills/carton.py) | 从预抓取位开始，90 个采样点合拢，沿 301 个采样点的弧线向 X 正方向移动 0.12 m，用 91 个采样点松开，双手保持张开再观察 120 个采样点。执行前检查双臂关节限位和速度。回放保存实测刚体位姿。 |
+| [电机闭环](revobench_tron2/control/controller.py) | [CPU PhysX](revobench_tron2/control/plant.py) 按关节名发送 14 个手臂和 2 个头部关节状态。[ServoP 适配器](revobench_tron2/control/cartesian.py)在纸箱任务中以 60 Hz 控制双臂。桥接目标通信频率为 300 Hz，每 1 ms 仿真时间更新一次电机力矩。 |
+| [搬运流程](revobench_tron2/skills/carton.py) | 从预抓取位开始，90 个采样点合拢，沿 301 个采样点的弧线向 X 正方向移动 0.12 m，用 91 个采样点松开，双手保持张开再观察 120 个采样点。ServoP 使用笛卡尔路径。ServoJ 在执行前检查双臂关节限位和速度。回放保存实测刚体位姿。 |
+
+在 `--mode run` 或 `--mode gui` 下可使用 `--arm-mode servop`（默认）或 `--arm-mode servoj`。GUI 将所选模式传给 Run VM 和 Run & play，不会自动回退。Auto skill 和 `--mode skill` 仍为离线预览。
+
+适配器在 `base_Link` 坐标系中按先左后右的顺序发送 DACH 控制器默认末端位姿，格式为 `x y z qw qx qy qz`，使用米和单位四元数。先消除 URDF 中腕到掌的安装变换，再应用固件中腕到法兰、法兰到工具的变换。请使用 V2.8.7 未修改的默认工具。[官方控制器](https://www.limxdynamics.com/zh/documents/847884267345285120)负责在线逆解和腕部干涉处理，仍需检查场景碰撞与目标跟踪。
 
 <a id="validation"></a>
 ## 验证结果
 
-设置两个资产路径后，14 项离线测试通过，覆盖全部 32 个场景的组合加载。三次独立的默认运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，20 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
-| 检查项 | 要求 | 实测 |
-| --- | --- | --- |
-| 双手承重 | 纸箱 Z >0.9025 m 且每手各指尖力的模长之和 >0.3 N 的采样点至少 30 个 | 依次为 96、96、95 个 |
-| 放置 | XY 误差 <25 mm，纸箱投影完全在垫内，旋转误差 <0.05 rad，高度误差 ≤10 mm | 10.97、11.32 和 11.80 mm，均在垫内，旋转误差 <0.009 rad |
-| 松手 | 120 个采样点内漂移 <3 mm，四元数点积绝对值 ≥cos(0.02)，每手 <0.05 N | 均通过，实测漂移 0 mm |
-| 双臂跟踪 | 保持 1 s 的最后 0.2 s 内峰值误差 <0.03 rad | <0.0083 rad，轨迹 RMSE 约 0.0104 rad |
+| 检查项 | 要求 | ServoP | ServoJ |
+| --- | --- | --- | --- |
+| 双手承重 | 纸箱 Z >0.9025 m 且每手各指尖力的模长之和 >0.3 N 的采样点至少 30 个 | 100 | 依次为 96、96、95 个 |
+| 放置 | XY 误差 <25 mm，纸箱投影完全在垫内，旋转误差 <0.05 rad，高度误差 ≤10 mm | 3.60 mm / 0.00425 rad | 10.97、11.32 和 11.80 mm，均在垫内，旋转误差 <0.009 rad |
+| 松手 | 120 个采样点内漂移 <3 mm，四元数点积绝对值 ≥cos(0.02)，每手 <0.05 N | 通过，0 mm | 均通过，实测漂移 0 mm |
+| 双臂跟踪 | ServoP 报告掌位姿误差。ServoJ 要求保持 1 s 的最后 0.2 s 内关节峰值误差 <0.03 rad。 | 掌心位置 RMSE 11.95 mm，末帧最大值 6.69 mm | <0.0083 rad，轨迹 RMSE 约 0.0104 rad |
 
 `transfer_passed` 综合前三项检查。搬运或跟踪检查失败时程序以错误状态退出。要单独诊断 16 个电机通道，请启动新的虚拟机，执行以下不含灵巧手和物体的 MoveJ 与 ServoJ 测试。
 

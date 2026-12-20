@@ -46,6 +46,12 @@ def main():
         type=Path,
         help="New USD scene overlay or task-specific GUI clip",
     )
+    parser.add_argument(
+        "--arm-mode",
+        choices=("servop", "servoj"),
+        default="servop",
+        help="Live VM control only. ServoP streams Cartesian poses, ServoJ replays joint plans.",
+    )
     parser.add_argument("--state-port", type=int, default=28477)
     parser.add_argument("--control-port", type=int, default=28479)
     parser.add_argument(

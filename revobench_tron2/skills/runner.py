@@ -17,12 +17,29 @@ def execute_skill(args, src):
     scene = src / "scenes" / f"{args.task}.usda"
     tracks = ObjectTracks(scene) if args.output and args.mode == "skill" else None
     model = {} if args.mode == "run" else None
-    ref = reference(src, args.task, args.text, tuple(args.faces), tracks, model)
-    robot, names, q, report = plan(
-        args.description, table_height(src / "models"), args.task, ref
+    cartesian = args.mode == "run" and args.arm_mode == "servop"
+    ref = reference(
+        src,
+        args.task,
+        args.text,
+        tuple(args.faces),
+        tracks,
+        model,
+        initial_only=cartesian,
     )
-    report.update(mode=args.mode, reference_passed=True)
-    if not report["ik_passed"]:
+    robot, names, q, report = plan(
+        args.description,
+        table_height(src / "models"),
+        args.task,
+        ref,
+        initial_only=cartesian,
+    )
+    report["mode"] = args.mode
+    if args.mode == "run":
+        report["arm_mode"] = args.arm_mode
+    if not cartesian:
+        report["reference_passed"] = True
+    if report.get("ik_passed") is False:
         return report
     if args.mode == "skill":
         if tracks:

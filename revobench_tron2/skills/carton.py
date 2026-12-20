@@ -6,11 +6,14 @@ from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
 from revobench_tron2.assembly import ROBOT, Assembly
+from revobench_tron2.control.cartesian import PalmStream
 from revobench_tron2.control.controller import connect, order_arms
 from revobench_tron2.control.plant import attached, finger_names
 from revobench_tron2.kinematics import (
     arm_model,
     carton_path,
+    nominal_arc,
+    palm_goal,
     read_touch,
     solve,
     table_height,
@@ -85,6 +88,64 @@ def grasp_path(description, src, base_y):
     return np.vstack((path, np.tile(path[-1], (120, 1)))), base
 
 
+def carton_palms(src):
+    """World palm poses for the original approach, lift, release and hold."""
+    stage = Usd.Stage.Open(str(src / "models/revotron_physics.usdc"))
+    original = stage.GetPrimAtPath("/revotron_bimanual")
+    touch = read_touch(src / "carton.py")
+    arc = np.stack(
+        [
+            list(nominal_arc(palm_goal(original, side, row), side))
+            for side, row in zip(("left", "right"), touch)
+        ],
+        axis=1,
+    )
+
+    def opened(pose, progress):
+        ramp = progress**3 * (10 - 15 * progress + 6 * progress**2)
+        poses = np.repeat(pose[None], len(progress), axis=0)
+        poses[:, :, 0, 3] += ramp[:, None] * [-0.054, 0.054]
+        return poses
+
+    approach = opened(arc[0], 1 - np.arange(90) / 90)
+    release = opened(arc[-1], np.arange(91) / 90)
+    return np.concatenate(
+        (approach, arc, release, np.repeat(release[-1:], 120, axis=0))
+    )
+
+
+def carton_start(assembly, palms):
+    # Choose an elbow posture with wrist travel available during the lift.
+    from revobench_tron2.skills.motion import Chain, initial_arm
+
+    arms = []
+    for side, palm in zip(("left", "right"), palms):
+        goal = np.r_[palm[:3, 3], Rotation.from_matrix(palm[:3, :3]).as_quat()]
+        q, error = initial_arm(Chain(assembly, side), goal, seed=1)
+        mm = np.linalg.norm(error[0, :3]) * 1000
+        deg = np.degrees(np.linalg.norm(error[0, 3:]) / 0.2)
+        if mm > 0.1 or deg > 0.01:
+            raise ValueError(f"Cannot initialize {side} palm: {mm} mm {deg} deg")
+        arms.extend(q[0])
+    return np.array([arms])
+
+
+def transfer_cartesian(controller, assembly, palms, sample):
+    with controller.client.servo_stream() as stream:
+        driver = PalmStream(assembly, controller, stream)
+        loop = controller.loop
+        start = loop.steps
+        for i, goal in enumerate(palms, 1):
+            driver.send(goal)
+            while (loop.steps - start) * loop.plant.dt < i / 60:
+                loop.tick()
+            driver.observe(goal)
+            sample()
+    return dict(
+        frames=len(palms), command_hz=60, motor_steps=loop.steps, **driver.metrics()
+    )
+
+
 def carton_sensors(plant, tensor):
     box = tensor.create_rigid_body_view("/carton")
     print(
@@ -151,7 +212,8 @@ def assess(scene, samples):
 
 def execute(args, src, scene):
     models = src / "models"
-    if args.mode == "preview":
+    cartesian = args.mode == "run" and args.arm_mode == "servop"
+    if args.mode == "preview" or cartesian:
         base = transform(
             [0, args.base_y, table_height(models) + 0.45],
             Rotation.from_euler("z", 90, degrees=True),
@@ -160,6 +222,9 @@ def execute(args, src, scene):
     else:
         path, base = grasp_path(args.description, src, args.base_y)
     assembly = Assembly(args.description, base)
+    if cartesian:
+        palms = carton_palms(src)
+        path = carton_start(assembly, palms[0])
     q = poses(src, path)
     result = {
         "mode": args.mode,
@@ -206,11 +271,17 @@ def execute(args, src, scene):
                     raise RuntimeError("Invalid physics state")
             else:
                 with connect(plant, args.state_port, args.control_port) as controller:
-                    result.update(
-                        controller.track(
-                            NAMES[:14], path, on_frame=sample, preposition=False
+                    result["arm_mode"] = args.arm_mode
+                    if cartesian:
+                        result.update(
+                            transfer_cartesian(controller, assembly, palms, sample)
                         )
-                    )
+                    else:
+                        result.update(
+                            controller.track(
+                                NAMES[:14], path, on_frame=sample, preposition=False
+                            )
+                        )
                 sample()
                 result.update(assess(scene, history[1:-1]))
             result.update(

@@ -81,7 +81,9 @@ class ObjectTracks:
             edits.Traverse("/", sample)
 
 
-def reference(src, name, text="Revo", faces=(2, 5), tracks=None, model=None):
+def reference(
+    src, name, text="Revo", faces=(2, 5), tracks=None, model=None, *, initial_only=False
+):
     catalog = controllers()
     from revobench.penspin import PenSpin
     from revobench.physics import Manipulation
@@ -119,6 +121,8 @@ def reference(src, name, text="Revo", faces=(2, 5), tracks=None, model=None):
                 sim.show_objects()
                 tracks.record(edits, len(labels))
             labels.append(phase)
+            if initial_only:
+                break
         return {
             "palms": np.array(poses),
             "fingers": np.array(positions),

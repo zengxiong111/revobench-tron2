@@ -8,6 +8,7 @@ from scipy.optimize import lsq_linear
 from scipy.spatial.transform import Rotation
 
 from revobench_tron2.assembly import ROBOT, mounts
+from revobench_tron2.control.cartesian import PalmStream
 from revobench_tron2.control.controller import connect
 from revobench_tron2.control.plant import attached
 from revobench_tron2.skills.motion import Chain, dice_frame, limits
@@ -169,6 +170,13 @@ def bind(args, scene, model, plant, tensor, robot):
         sim.clock = 0
         if args.task == "double_dice_reorient":
             reset_dice(tensor)
+        if args.task == "cube_reorient" and args.arm_mode == "servop":
+            # ServoP only samples the reset frame. Load the solver and LSTM
+            # runtime before opening the VM stream with its 1 s idle timeout.
+            from importlib import import_module
+
+            import_module("torch")
+            import_module("kociemba")
         sim.task = catalog[args.task](sim)
 
     return sim
@@ -184,8 +192,9 @@ def run_skill(args, src, robot, names, q, model, report):
     with attached(stage, args.xml, initial) as (plant, tensor):
         sim = bind(args, scene, model, plant, tensor, robot)
         order = [plant.view.shared_metatype.dof_names.index(n) for n in names]
-        low, high, speed = limits(robot, names[:14])
-        chains = [Chain(robot, s) for s in ("left", "right")]
+        if args.arm_mode == "servoj":
+            low, high, speed = limits(robot, names[:14])
+            chains = [Chain(robot, s) for s in ("left", "right")]
         report["skill_passed"] = False
         with (
             connect(plant, args.state_port, args.control_port) as control,
@@ -194,19 +203,28 @@ def run_skill(args, src, robot, names, q, model, report):
             plant.before_step = getattr(getattr(sim, "task", None), "before_step", None)
             start = control.loop.steps
             previous = q[0, :14]
-            hz = 30 if args.task == "type_text" else 60
+            slow_turn = (
+                args.arm_mode == "servop" and args.task == "double_dice_reorient"
+            )
+            hz = 30 if slow_turn or args.task == "type_text" else 60
+            report["command_hz"] = hz
             lead = 3 if args.task == "type_text" else 0
 
-            def step(command, label):
+            cartesian = (
+                PalmStream(robot, control, stream)
+                if args.arm_mode == "servop"
+                else None
+            )
+            stationary = (
+                cartesian.measured() if cartesian and args.task == "pen_spin" else None
+            )
+
+            def send_joints(command, i):
                 nonlocal previous
-                i = len(labels)
                 if i >= len(q):
                     raise RuntimeError("Skill exceeded planned duration")
                 goal = q[min(i + lead, len(q) - 1), :14].copy()
                 if command is not None:
-                    sim.target = command
-                    sim.hand.virtual = command
-                    sim.hand.set_dof_position_targets(command, plant.instance)
                     # Apply the live policy's Cartesian correction to the nominal IK.
                     ref = model["commands"][i]
                     if np.max(abs(command[:, :7] - ref[:, :7])) > 1e-5:
@@ -234,7 +252,6 @@ def run_skill(args, src, robot, names, q, model, report):
                                 bounds=(lo - arm, hi - arm),
                                 method="bvls",
                             ).x
-                    sim.clock += 8
                 if (
                     not np.isfinite(goal).all()
                     or np.any(goal < low - 1e-6)
@@ -247,8 +264,29 @@ def run_skill(args, src, robot, names, q, model, report):
                     control.worker.submit(stream.servo_j, goal, target_group=2)
                 ):
                     raise RuntimeError("ServoJ rejected command")
+
+            def step(command, label):
+                i = len(labels)
+                if command is not None:
+                    sim.target = command
+                    sim.hand.virtual = command
+                    sim.hand.set_dof_position_targets(command, plant.instance)
+                    sim.clock += 8
+                if cartesian:
+                    # Follow the live policy even when contact changes phase timing.
+                    palms = stationary if command is None else sim.palms(command)
+                    if args.task == "double_dice_reorient":
+                        for side, palm in enumerate(palms):
+                            center, rotation = dice_frame(side)
+                            palm[:3, 3] = center + rotation.apply(palm[:3, 3] - center)
+                            palm[:3, :3] = rotation.as_matrix() @ palm[:3, :3]
+                    cartesian.send(palms)
+                else:
+                    send_joints(command, i)
                 while (control.loop.steps - start) * plant.dt < (i + 1) / hz:
                     control.loop.tick()
+                if cartesian:
+                    cartesian.observe(palms)
                 sample = plant.view.get_dof_positions()[0, order].copy()
                 if not np.isfinite(sample).all():
                     raise RuntimeError("Invalid motor feedback")
@@ -280,6 +318,8 @@ def run_skill(args, src, robot, names, q, model, report):
                 report["reason"] = str(exc)
             finally:
                 plant.before_step = None
+        if cartesian:
+            report.update(cartesian.metrics())
         report["executed_frames"] = len(labels)
         if tracks and len(labels) > 1:
             save_motion(args.output, tracks, robot, names, measured, labels, report, hz)

@@ -81,7 +81,7 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 <a id="skills"></a>
 ## Automatic skills
 
-The default `lift_carton` transfer uses the TRON2-Mani-Sim V2.8.7 controller. Of the other 31 tasks, 27 passed arm trajectory checks and 7 passed repeated controller trials. Start with the dice task in the GUI.
+Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
 | Action | What to expect |
 | --- | --- |
@@ -122,7 +122,7 @@ The default `lift_carton` transfer uses the TRON2-Mani-Sim V2.8.7 controller. Of
 3. In the first terminal, run the default transfer. Inspect `SCENE_RESULT` and play the timeline in the exported USD. Omit `--output` to skip replay generation. For alternative ports, match `--state-port` and `--control-port` to the guest's `HIL_STATE_PORT` and `HIL_CONTROL_PORT`.
 
    ```bash
-   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --xml "$XML" --output ../lift_carton.usdc
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --xml "$XML" --output ../lift_carton.usdc
    ```
 
 <a id="control"></a>
@@ -130,22 +130,26 @@ The default `lift_carton` transfer uses the TRON2-Mani-Sim V2.8.7 controller. Of
 
 | Component | Behavior |
 | --- | --- |
-| [IK](revobench_tron2/kinematics.py) | Reads the original palm targets and solves both TRON2 arms. The physical `base_Link` is exactly 0.45 m above the table. Default table, base and URDF root Z are 0.8225, 1.2725 and 0.07215 m using `world_to_base`. X is 0 m, `--base-y` defaults to −0.08 m and yaw is +90°. |
+| [IK](revobench_tron2/kinematics.py) | Local IK initializes the simulated arms for ServoP. Preview and ServoJ also solve the full trajectory. The physical `base_Link` is exactly 0.45 m above the table. Default table, base and URDF root Z are 0.8225, 1.2725 and 0.07215 m using `world_to_base`. X is 0 m, `--base-y` defaults to −0.08 m and yaw is +90°. |
 | [Assembly](revobench_tron2/assembly.py) | Collapses fixed links into 59 rigid bodies. Uses convex hulls, the RevoBench table and a free carton. The 42 finger drives hold the task's TOUCH angles with right-hand PACE gains mirrored to the left. |
-| [Motor loop](revobench_tron2/control/controller.py) | [CPU PhysX](revobench_tron2/control/plant.py) sends 14 arm and 2 head states by name. ServoJ commands both arms at 60 Hz. The bridge targets 300 Hz exchanges and updates motor effort every 1 ms of simulation. |
-| [Transfer](revobench_tron2/skills/carton.py) | Starts at pre-grasp, closes for 90 samples, follows a 301-sample arc of +0.12 m in X, releases over 91 samples and observes 120 more samples with hands open. Checks arm limits and speed before execution. Replay stores measured body poses. |
+| [Motor loop](revobench_tron2/control/controller.py) | [CPU PhysX](revobench_tron2/control/plant.py) sends 14 arm and 2 head states by name. The [ServoP adapter](revobench_tron2/control/cartesian.py) commands both arms at 60 Hz for the carton. The bridge targets 300 Hz exchanges and updates motor effort every 1 ms of simulation. |
+| [Transfer](revobench_tron2/skills/carton.py) | Starts at pre-grasp, closes for 90 samples, follows a 301-sample arc of +0.12 m in X, releases over 91 samples and observes 120 more samples with hands open. ServoP uses a Cartesian path. ServoJ checks arm limits and speed before execution. Replay stores measured body poses. |
+
+With `--mode run` or `--mode gui`, choose `--arm-mode servop` (default) or `--arm-mode servoj`. The GUI forwards the selection to Run VM and Run & play. There is no automatic fallback. Auto skill and `--mode skill` remain offline previews.
+
+The adapter sends the default DACH controller end effector in `base_Link`, left then right, as `x y z qw qx qy qz` in metres and unit quaternions. It removes the URDF wrist-to-palm mount and applies the firmware wrist-to-flange and flange-to-tool transforms. Use the unmodified V2.8.7 default tool. The [official controller](https://www.limxdynamics.com/zh/documents/847884267345285120) handles online IK and wrist interference. This does not guarantee scene clearance or target tracking.
 
 <a id="validation"></a>
 ## Validation
 
-Fourteen offline tests passed with both asset paths set, including composition of all 32 scenes. Three separate default runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+Twenty offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
-| Check | Requirement | Observed |
-| --- | --- | --- |
-| Bilateral support | ≥30 samples with carton Z >0.9025 m and summed fingertip force >0.3 N on each hand | 96, 96 and 95 |
-| Placement | XY error <25 mm, footprint inside mat, rotation <0.05 rad, height error ≤10 mm | 10.97, 11.32 and 11.80 mm, all inside, rotation <0.009 rad |
-| Release | 120 samples with drift <3 mm, absolute quaternion dot ≥cos(0.02), each hand <0.05 N | All passed, measured drift 0 mm |
-| Arm tracking | Peak error <0.03 rad in the last 0.2 s of a 1 s hold | <0.0083 rad, trajectory RMSE ≈0.0104 rad |
+| Check | Requirement | ServoP | ServoJ |
+| --- | --- | --- | --- |
+| Bilateral support | ≥30 samples with carton Z >0.9025 m and summed fingertip force >0.3 N on each hand | 100 | 96, 96 and 95 |
+| Placement | XY error <25 mm, footprint inside mat, rotation <0.05 rad, height error ≤10 mm | 3.60 mm / 0.00425 rad | 10.97, 11.32 and 11.80 mm, all inside, rotation <0.009 rad |
+| Release | 120 samples with drift <3 mm, absolute quaternion dot ≥cos(0.02), each hand <0.05 N | Passed, 0 mm | All passed, measured drift 0 mm |
+| Arm tracking | ServoP reports palm errors. ServoJ requires peak joint error <0.03 rad over the last 0.2 s of a 1 s hold. | Palm RMSE 11.95 mm, final maximum 6.69 mm | <0.0083 rad, trajectory RMSE ≈0.0104 rad |
 
 `transfer_passed` combines the first three checks. A failed transfer or tracking check exits with an error. For an isolated 16-channel diagnostic, launch a fresh guest and run the following MoveJ and ServoJ test without hands or objects.
 

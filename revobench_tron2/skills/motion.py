@@ -173,7 +173,18 @@ def dice_frame(index):
     )
 
 
-def plan(description, table, name, data):
+def initial_arm(chain, goal, seed):
+    candidates = []
+    for index in dict.fromkeys([seed, *range(len(SEEDS))]):
+        arm, e = chain.solve(goal[None], index)
+        score = np.linalg.norm(e)
+        candidates.append((score, arm, e))
+        if score < 1e-5:
+            break
+    return min(candidates, key=lambda x: x[0])[1:]
+
+
+def plan(description, table, name, data, *, initial_only=False):
     from revobench_tron2.assembly import Assembly
     from revobench_tron2.kinematics import transform
 
@@ -184,7 +195,7 @@ def plan(description, table, name, data):
     n = len(p)
     if (
         p.shape != (n, 1 if name == "pen_spin" else 2, 7)
-        or n < 2
+        or n < (1 if initial_only else 2)
         or not np.isfinite(p).all()
     ):
         raise ValueError("Missing measured palms")
@@ -205,7 +216,12 @@ def plan(description, table, name, data):
             goals[:, :3] = center + rotation.apply(goals[:, :3] - center)
             goals[:, 3:] = (rotation * Rotation.from_quat(goals[:, 3:])).as_quat()
         chain = Chain(robot, side)
-        arm, e = chain.solve(goals, seeds[i])
+        if initial_only:
+            # Seed only the initial simulated articulation. No joint trajectory
+            # is calculated or sent to the controller for ServoP.
+            arm, e = initial_arm(chain, goals[0], seeds[i])
+        else:
+            arm, e = chain.solve(goals, seeds[i])
         q[:, 7 * i : 7 * i + 7] = arm
         errors.append(e)
         q[:, 16 + 21 * i : 37 + 21 * i] = data["fingers"][:, col]
@@ -214,6 +230,20 @@ def plan(description, table, name, data):
     e = np.stack(errors)
     mm = float(np.max(np.linalg.norm(e[:, :, :3], axis=-1)) * 1000)
     deg = float(np.rad2deg(np.max(np.linalg.norm(e[:, :, 3:], axis=-1)) / 0.2))
+    if initial_only:
+        return (
+            robot,
+            names,
+            q[:1].clip(low, high),
+            {
+                "task": name,
+                "base_z": float(base[2, 3]),
+                "base_xy_m": [x, y],
+                "yaw_deg": 90 + float(np.degrees(yaw)),
+                "initial_palm_mm": mm,
+                "initial_palm_deg": deg,
+            },
+        )
     ratio = float(np.max(abs(np.diff(q[:, :14], axis=0)) * 60 / speed[:14]))
     bounded = q.clip(low, high)
     report = {
