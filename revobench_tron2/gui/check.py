@@ -14,7 +14,7 @@ class GuiCheck:
     def __call__(
         self, stage, rig, edits, switch, selection, scenes, skills, touch, feeds, reset
     ):
-        from tron2_jog import AXES, FLEX
+        from revobench_tron2.gui.jog import AXES, FLEX
 
         self.frame += 1
         i = self.frame

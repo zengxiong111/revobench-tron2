@@ -9,9 +9,9 @@ import numpy as np
 from pxr import Usd, UsdGeom
 from scipy.spatial.transform import Rotation
 
-from check_carton_ik import table_height, transform
-from tron2_task import assess, poses
-from tron2_usd import Assembly
+from revobench_tron2.assembly import Assembly
+from revobench_tron2.kinematics import table_height, transform
+from revobench_tron2.skills.carton import assess, poses
 
 
 class TransferChecks(unittest.TestCase):
@@ -89,7 +89,8 @@ class StudioChecks(unittest.TestCase):
     def test_gui_replay_takeover_and_camera_frames(self):
         from pxr import UsdGeom
 
-        from tron2_jog import Rig, mounts
+        from revobench_tron2.assembly import mounts
+        from revobench_tron2.gui.jog import Rig
 
         src = Path(os.environ["BENCH"]).resolve() / "src/revobench"
         rig = Rig(src, Path(os.environ["TRON"]), -0.08)

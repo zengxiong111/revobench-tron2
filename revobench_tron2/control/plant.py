@@ -1,6 +1,7 @@
 """TRON2 motor plant for one RevoBench CPU PhysX tensor articulation."""
 
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 
 import numpy as np
 from tron2_sim import NAMES, JointState
@@ -85,3 +86,36 @@ class RevoBenchPlant:
         self.acceleration = (
             self.view.get_dof_velocities()[0, self.motor] - old
         ) / self.dt
+
+
+@contextmanager
+def attached(stage, xml, q):
+    """Attach one independent PhysX stage and release it on every exit."""
+    import omni.physx
+    from omni.physics import tensors
+    from pxr import UsdUtils
+
+    from revobench_tron2.assembly import ROBOT
+
+    sim = omni.physx.get_physx_simulation_interface()
+    if sim.get_attached_stage():
+        raise RuntimeError("A PhysX stage is already running")
+    sid = UsdUtils.StageCache.Get().Insert(stage)
+    try:
+        sim.attach_stage(sid.ToLongInt())
+        sim.simulate(0.001, 0)
+        sim.fetch_results()
+        tensor = tensors.create_simulation_view("numpy", sid.ToLongInt())
+        view = tensor.create_articulation_view(ROBOT + "/root_joint")
+        plant = RevoBenchPlant(view, sim, xml)
+        initial = np.array(
+            [[q[n] for n in view.shared_metatype.dof_names]], dtype=np.float32
+        )
+        view.set_dof_positions(initial, plant.instance)
+        view.set_dof_velocities(np.zeros_like(initial), plant.instance)
+        view.set_dof_position_targets(initial, plant.instance)
+        yield plant, tensor
+    finally:
+        if sim.get_attached_stage() == sid.ToLongInt():
+            sim.detach_stage()
+        UsdUtils.StageCache.Get().Erase(sid)

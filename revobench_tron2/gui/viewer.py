@@ -14,9 +14,9 @@ from omni.kit.viewport.utility import get_active_viewport
 from pxr import Sdf, UsdGeom
 from revobench.tactile import FIT
 
-from tron2_actions import Actions
-from tron2_jog import AXES, FLEX, Rig
-from tron2_touch import TronTouch
+from revobench_tron2.gui.actions import Actions
+from revobench_tron2.gui.jog import AXES, FLEX, Rig
+from revobench_tron2.gui.touch import TronTouch
 
 
 def motion_bar(stage, edits, refresh, rig, args, env):

@@ -5,7 +5,7 @@ from pxr import Usd
 from revobench.contact import Contact
 from revobench.tactile import Touch, pressure_panel
 
-from tron2_usd import ROBOT
+from revobench_tron2.assembly import ROBOT
 
 
 def contact(stage, src):

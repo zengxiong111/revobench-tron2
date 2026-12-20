@@ -10,7 +10,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 from pxr import UsdPhysics as P
 from scipy.spatial.transform import Rotation
 
-from check_carton_ik import origin, transform, vector
+from revobench_tron2.kinematics import origin, transform, vector
 
 ROBOT = "/TRON2"
 
@@ -85,6 +85,14 @@ def mass_properties(parts):
     if np.any(diag <= 0):
         raise ValueError("URDF inertia is not positive definite")
     return mass, center, diag, basis
+
+
+def mounts(assembly):
+    return {
+        link.get("name"): (body, rel)
+        for body, parts in assembly.parts.items()
+        for link, rel in parts
+    }
 
 
 class Assembly:

@@ -7,7 +7,7 @@ from types import ModuleType
 import numpy as np
 from pxr import Sdf, Usd
 
-from revobench_plant import finger_names
+from revobench_tron2.control.plant import finger_names
 
 
 def controllers():
@@ -132,7 +132,7 @@ def rotate_dice(layer):
     from pxr import Gf
     from scipy.spatial.transform import Rotation
 
-    from tron2_motion import dice_frame
+    from revobench_tron2.skills.motion import dice_frame
 
     for i, suffix in enumerate(("a", "b")):
         center, rot = dice_frame(i)
@@ -184,29 +184,3 @@ def save_motion(path, tracks, robot, names, q, labels, report, hz=60):
     stage.SetEndTimeCode(len(q) - 1)
     if not layer.Export(str(path)):
         raise OSError(path)
-
-
-def execute_skill(args, src):
-    from check_carton_ik import table_height
-    from tron2_motion import plan
-
-    scene = src / "scenes" / f"{args.task}.usda"
-    tracks = ObjectTracks(scene) if args.output and args.mode == "skill" else None
-    model = {} if args.mode == "run" else None
-    ref = reference(src, args.task, args.text, tuple(args.faces), tracks, model)
-    robot, names, q, report = plan(
-        args.description, table_height(src / "models"), args.task, ref
-    )
-    report.update(mode=args.mode, reference_passed=True)
-    if not report["ik_passed"]:
-        return report
-    if args.mode == "skill":
-        if tracks:
-            if args.task == "double_dice_reorient":
-                rotate_dice(tracks.layer)
-            save_motion(args.output, tracks, robot, names, q, ref["labels"], report)
-    else:
-        from tron2_live import run_skill
-
-        run_skill(args, src, robot, names, q, model, report)
-    return report

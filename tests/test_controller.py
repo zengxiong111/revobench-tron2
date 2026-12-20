@@ -8,8 +8,8 @@ from unittest.mock import Mock
 import numpy as np
 from tron2_sim import NAMES
 
-from revobench_plant import RevoBenchPlant, finger_names
-from tron2_controller import order_arms, split_action
+from revobench_tron2.control.controller import order_arms, split_action
+from revobench_tron2.control.plant import RevoBenchPlant, finger_names
 
 
 class ControllerMappingTest(unittest.TestCase):

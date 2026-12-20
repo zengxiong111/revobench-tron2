@@ -18,10 +18,14 @@ gui = ["RevoBench-open==0.17.0"]
 mujoco = ["usd-core>=24.11", "mujoco==3.3.7"]
 
 [project.scripts]
-revobench-tron2 = "tron2_scene:main"
+revobench-tron2 = "revobench_tron2.cli:main"
 
 [project.urls]
 Repository = "https://github.com/zengxiong111/revobench-tron2"
 
 [tool.setuptools]
-py-modules = ["tron2_clip", "tron2_motion", "tron2_skills", "tron2_live", "check_gui", "tron2_gui", "tron2_actions", "tron2_jog", "tron2_touch", "tron2_scene", "tron2_task", "tron2_usd", "tron2_controller", "check_carton_ik", "revobench_plant", "run_carton_controller"]
+py-modules = ["tron2_scene", "check_carton_ik", "run_carton_controller"]
+
+[tool.setuptools.packages.find]
+include = ["revobench_tron2", "revobench_tron2.*"]
+namespaces = false

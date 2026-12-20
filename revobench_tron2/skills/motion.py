@@ -5,9 +5,9 @@ from scipy.linalg import solveh_banded
 from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
-from check_carton_ik import vector
-from revobench_plant import finger_names
-from tron2_jog import mounts
+from revobench_tron2.assembly import mounts
+from revobench_tron2.control.plant import finger_names
+from revobench_tron2.kinematics import vector
 
 
 def limits(robot, names):
@@ -174,8 +174,8 @@ def dice_frame(index):
 
 
 def plan(description, table, name, data):
-    from check_carton_ik import transform
-    from tron2_usd import Assembly
+    from revobench_tron2.assembly import Assembly
+    from revobench_tron2.kinematics import transform
 
     x, y, yaw, *seeds = MOUNTS[name]
     base = transform([x, y, table + 0.45], Rotation.from_euler("z", np.pi / 2 + yaw))

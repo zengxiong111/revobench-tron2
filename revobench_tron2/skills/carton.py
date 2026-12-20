@@ -1,13 +1,14 @@
 """Binding of the tabletop RevoBench scene to TRON2 motor feedback."""
 
-from contextlib import contextmanager
-
 import numpy as np
-from pxr import Gf, Usd, UsdUtils
+from pxr import Gf, Usd
 from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
-from check_carton_ik import (
+from revobench_tron2.assembly import ROBOT, Assembly
+from revobench_tron2.control.controller import connect, order_arms
+from revobench_tron2.control.plant import attached, finger_names
+from revobench_tron2.kinematics import (
     arm_model,
     carton_path,
     read_touch,
@@ -15,9 +16,6 @@ from check_carton_ik import (
     table_height,
     transform,
 )
-from revobench_plant import RevoBenchPlant, finger_names
-from tron2_controller import connect, order_arms
-from tron2_usd import ROBOT, Assembly
 
 
 def poses(src, path):
@@ -87,49 +85,21 @@ def grasp_path(description, src, base_y):
     return np.vstack((path, np.tile(path[-1], (120, 1)))), base
 
 
-@contextmanager
-def attached(stage, xml, q, *, carton=True):
-    import omni.physx
-    from omni.physics import tensors
-
-    sim = omni.physx.get_physx_simulation_interface()
-    if sim.get_attached_stage():
-        raise RuntimeError("A PhysX stage is already running")
-    sid = UsdUtils.StageCache.Get().Insert(stage)
-    try:
-        sim.attach_stage(sid.ToLongInt())
-        sim.simulate(0.001, 0)
-        sim.fetch_results()
-        tensor = tensors.create_simulation_view("numpy", sid.ToLongInt())
-        view = tensor.create_articulation_view(ROBOT + "/root_joint")
-        plant = RevoBenchPlant(view, sim, xml)
-        initial = np.array(
-            [[q[n] for n in view.shared_metatype.dof_names]], dtype=np.float32
-        )
-        view.set_dof_positions(initial, plant.instance)
-        view.set_dof_velocities(np.zeros_like(initial), plant.instance)
-        view.set_dof_position_targets(initial, plant.instance)
-        if not carton:
-            yield plant, tensor
-            return
-        box = tensor.create_rigid_body_view("/carton")
-        print(
-            "PHYSX_READY",
-            view.get_dof_positions().shape,
-            box.get_transforms(),
-            flush=True,
-        )
-        tips = [
-            f"{ROBOT}/{side}_{finger}_DIP_Link"
-            for side in ("left", "right")
-            for finger in ("thumb", "index", "middle", "ring", "little")
-        ]
-        contacts = tensor.create_rigid_contact_view(tips, [["/carton"]] * len(tips))
-        yield plant, box, contacts
-    finally:
-        if sim.get_attached_stage() == sid.ToLongInt():
-            sim.detach_stage()
-        UsdUtils.StageCache.Get().Erase(sid)
+def carton_sensors(plant, tensor):
+    box = tensor.create_rigid_body_view("/carton")
+    print(
+        "PHYSX_READY",
+        plant.view.get_dof_positions().shape,
+        box.get_transforms(),
+        flush=True,
+    )
+    tips = [
+        f"{ROBOT}/{side}_{finger}_DIP_Link"
+        for side in ("left", "right")
+        for finger in ("thumb", "index", "middle", "ring", "little")
+    ]
+    contacts = tensor.create_rigid_contact_view(tips, [["/carton"]] * len(tips))
+    return box, contacts
 
 
 def assess(scene, samples):
@@ -200,7 +170,8 @@ def execute(args, src, scene):
     history = []
     if path is not None:
         stage = assembly.physics(models, q, args.xml)
-        with attached(stage, args.xml, q) as (plant, box, contacts):
+        with attached(stage, args.xml, q) as (plant, tensor):
+            box, contacts = carton_sensors(plant, tensor)
             links = list(plant.view.shared_metatype.link_names)
 
             def sample():

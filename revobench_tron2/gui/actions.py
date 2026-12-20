@@ -11,8 +11,8 @@ import numpy as np
 from omni import ui
 from pxr import Tf, Usd, UsdGeom
 
-from tron2_clip import SkillClip
-from tron2_usd import ROBOT, set_pose
+from revobench_tron2.assembly import ROBOT, set_pose
+from revobench_tron2.gui.clip import SkillClip
 
 
 class Replay:
@@ -185,7 +185,7 @@ class Actions:
             "-B",
             "-u",
             "-m",
-            "tron2_scene",
+            "revobench_tron2",
             str(a.revobench),
             str(a.description),
             "--mode",

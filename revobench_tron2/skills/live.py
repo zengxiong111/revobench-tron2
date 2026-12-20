@@ -7,12 +7,16 @@ from pxr import Usd
 from scipy.optimize import lsq_linear
 from scipy.spatial.transform import Rotation
 
-from tron2_controller import connect
-from tron2_jog import mounts
-from tron2_motion import Chain, dice_frame, limits
-from tron2_skills import ObjectTracks, controllers, save_motion, sequence
-from tron2_task import attached
-from tron2_usd import ROBOT
+from revobench_tron2.assembly import ROBOT, mounts
+from revobench_tron2.control.controller import connect
+from revobench_tron2.control.plant import attached
+from revobench_tron2.skills.motion import Chain, dice_frame, limits
+from revobench_tron2.skills.reference import (
+    ObjectTracks,
+    controllers,
+    save_motion,
+    sequence,
+)
 
 
 class Contacts:
@@ -177,7 +181,7 @@ def run_skill(args, src, robot, names, q, model, report):
     tracks = ObjectTracks(scene) if args.output else None
     measured = []
     labels = []
-    with attached(stage, args.xml, initial, carton=False) as (plant, tensor):
+    with attached(stage, args.xml, initial) as (plant, tensor):
         sim = bind(args, scene, model, plant, tensor, robot)
         order = [plant.view.shared_metatype.dof_names.index(n) for n in names]
         low, high, speed = limits(robot, names[:14])

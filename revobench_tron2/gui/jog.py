@@ -6,7 +6,8 @@ import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom
 from scipy.spatial.transform import Rotation
 
-from check_carton_ik import (
+from revobench_tron2.assembly import ROBOT, Assembly, local, mesh_data, mounts, set_pose
+from revobench_tron2.kinematics import (
     arm_model,
     palm_goal,
     read_touch,
@@ -15,20 +16,11 @@ from check_carton_ik import (
     transform,
     vector,
 )
-from tron2_task import poses
-from tron2_usd import ROBOT, Assembly, local, mesh_data, set_pose
+from revobench_tron2.skills.carton import poses
 
 AXES = ("X", "Y", "Z", "Rx", "Ry", "Rz")
 FLEX = ("Thumb", "Index", "Middle", "Ring", "Little")
 SIDES = ("left", "right")
-
-
-def mounts(assembly):
-    return {
-        link.get("name"): (body, rel)
-        for body, parts in assembly.parts.items()
-        for link, rel in parts
-    }
 
 
 def add_sensors(stage, assembly):
@@ -134,7 +126,7 @@ class Rig:
             if mm > 0.1 or deg > 0.01:
                 raise ValueError("Unreachable carton grip at this base position")
             self.grip.update(zip(names, angles))
-            from revobench_plant import finger_names
+            from revobench_tron2.control.plant import finger_names
 
             self.grip.update(zip(finger_names(side), row[7:]))
             # Start clear of the box, facing the work area.

@@ -11,14 +11,13 @@ from pxr import Gf, Usd, UsdGeom
 from scipy.spatial.transform import Rotation
 from tron2_sim import NAMES
 
-from check_carton_ik import transform
-from revobench_plant import finger_names
-from tron2_clip import SkillClip
-from tron2_jog import mounts
-from tron2_live import Hands, Views
-from tron2_motion import MOUNTS, Chain, dice_frame, plan
-from tron2_skills import ObjectTracks, rotate_dice, save_motion
-from tron2_usd import Assembly
+from revobench_tron2.assembly import Assembly, mounts
+from revobench_tron2.control.plant import finger_names
+from revobench_tron2.gui.clip import SkillClip
+from revobench_tron2.kinematics import transform
+from revobench_tron2.skills.live import Hands, Views
+from revobench_tron2.skills.motion import MOUNTS, Chain, dice_frame, plan
+from revobench_tron2.skills.reference import ObjectTracks, rotate_dice, save_motion
 
 
 class SkillChecks(unittest.TestCase):
