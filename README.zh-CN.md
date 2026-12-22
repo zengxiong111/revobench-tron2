@@ -83,20 +83,22 @@
 
 全部 32 个场景的虚拟机实时运行默认使用 TRON2-Mani-Sim V2.8.7 的官方 **ServoP**。建议从双骰子开始。技能指南分别列出了 ServoP、ServoJ 和预览结果。
 
+[新版运控 32 项配对复测](docs/servo-comparison.zh-CN.md)对比了 `0.6.2` 与 `0.7.1`。完整通过率为 **18/32 (56.25%) → 21/32 (65.63%)**，各任务掌心位置 RMSE 均值为 **8.70 → 9.12 mm**。两版均通过的 18 项为 **9.03 → 9.05 mm**。每项每版测一次，失败任务只统计实际执行的帧。
+
 `0.6.2` 的 [8 项抓取复测](docs/grasps.zh-CN.md)使用官方 ServoP，保持 Revo3 质量、惯量和 PACE 驱动参数。完整通过 12/24 → 14/24，其中调整的 3 项为 0/9 → 3/9。指令位置 RMSE 均值 9.07 → 8.85 mm，策略位置 RMSE 均值 14.69 → 13.92 mm。
 
 `0.5.1` 的 [9 项 ServoP 复测](docs/skills.zh-CN.md#arrival)覆盖此前抓取到位超时的任务。9/9 项通过首次到位检查，1/9 项通过原版完整验收。判定时有 3 项同时满足原策略的位置和角度容差。相对下发掌心目标的平均位置 RMSE 从 14.19 mm 变为 9.59 mm。各追加两次后合计 3/27 次完整通过，均为提水壶盖。下方整轮数据沿用原测试。
 
 [8 项失败诊断](docs/postgrip.zh-CN.md)对比了原版机器人和 TRON2 在掌心到位后的表现，涵盖抓取接触、腕关节限位和原版规划失败。其中的手指驱动对照参数仅用于诊断。
 
-[32 项对比](docs/skills.zh-CN.md#results)记录了 `793f09a` 的重力补偿、抓取前到位检查与固定障碍避让后的结果。该轮与基线 `970cf28` 均通过 14/32 项，各任务掌心位置 RMSE 的平均值从 15.50 mm 变为 10.58 mm。每项各取一次实验，含提前停止的运行。后续插销减速复测通过，未替换该轮结果。
+[早期 32 项对比](docs/skills.zh-CN.md#results)记录了 `793f09a` 的重力补偿、抓取前到位检查与固定障碍避让后的结果。该轮与基线 `970cf28` 均通过 14/32 项，各任务掌心位置 RMSE 的平均值从 15.50 mm 变为 10.58 mm。每项各取一次实验，含提前停止的运行。后续插销减速复测通过，未替换该轮结果。
 
 | 操作 | 预期结果 |
 | --- | --- |
 | Auto skill | 根据原版物理仿真生成 TRON2 运动预览，无需虚拟机。 |
 | Run VM | 使用单次或可复用的虚拟机，通过 TRON2 实时反馈运行技能，检查 `skill_passed`。 |
 
-[运行与回放技能](docs/skills.zh-CN.md#run) · [查看 32 项 ServoP 对比](docs/skills.zh-CN.md#results)
+[运行与回放技能](docs/skills.zh-CN.md#run) · [早期 ServoP 基线](docs/skills.zh-CN.md#results)
 
 <a id="preview"></a>
 ## 场景预览
@@ -184,9 +186,9 @@
 <a id="validation"></a>
 ## 验证结果
 
-使用 `0.7.0` 与 `dfb6622`，一次启动连续通过 ServoP 的 `lift_carton` 和 `lift_pot_lid`，掌心位置 RMSE 分别为 9.04 和 5.93 mm。另一次启动连续两次通过 `double_dice_reorient`。手动复用虚拟机通过了 ServoJ 纸箱搬运和 GUI 的 ServoP 双骰子检查。单次启动的双骰子任务也通过。这些结果用于验证集成。下方纸箱指标与完整的 32 项对比来自之前的测试。
+`0.7.1` 在重置后的首个 1 ms 物理步完成后才读取接触反馈，避免把场景挂载时的冲量当成本轮碰撞。原有接触力阈值保持不变。[运控复测](docs/servo-comparison.zh-CN.md#startup)列出了 `0.7.0` 启动时的异常读数和修复验证。下方纸箱明细来自此前的专项实验。
 
-设置两个资产路径后，63 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，64 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | ServoP | ServoJ |
 | --- | --- | --- | --- |

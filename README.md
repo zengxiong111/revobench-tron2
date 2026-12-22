@@ -83,20 +83,22 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 
 Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
+The [32-task controller retest](docs/servo-comparison.md) compares `0.6.2` with `0.7.1`. Full passes were **18/32 (56.25%) → 21/32 (65.63%)**. Mean palm position RMSE was **8.70 → 9.12 mm** across tasks and **9.03 → 9.05 mm** across the 18 that passed both runs. Each task ran once per version. Failures include only executed frames.
+
 The [eight-task grasp retest](docs/grasps.md) in `0.6.2` used official ServoP with unchanged Revo3 mass, inertia and PACE drives. Full passes were 12/24 → 14/24, including 0/9 → 3/9 for the three revised tasks. Mean position RMSE was 9.07 → 8.85 mm against commands and 14.69 → 13.92 mm against policy requests.
 
 The [nine ServoP retests](docs/skills.md#arrival) in `0.5.1` cover the previously timed-out grasps. First arrivals passed in 9/9 tasks and 1/9 passed the full native check. Three were within both tolerances of the original policy at that decision. Mean position RMSE against commanded palms changed from 14.19 to 9.59 mm. Including two additional trials per task, 3/27 runs completed, all kettle lid lifts. These results are separate from the full suite below.
 
 The [eight-task failure analysis](docs/postgrip.md) compares the original robot and TRON2 after the palm checks passed. It covers grasp contact, wrist limits and native planning failures. The experimental finger drive settings were used only for diagnosis.
 
-The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09a` with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs. A separate retest passed after slowing peg insertion. The comparison retains the original trial.
+The earlier [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09a` with gravity compensation, pre-grasp checks and fixture avoidance, versus 14/32 on `970cf28`. Mean per-task palm position RMSE changed from 15.50 to 10.58 mm. Each figure covers one trial per task, including partial runs. A separate retest passed after slowing peg insertion. The comparison retains the original trial.
 
 | Action | What to expect |
 | --- | --- |
 | Auto skill | Generate a TRON2 motion preview from the native physics reference. No VM is required. |
 | Run VM | Use a fresh or pooled guest. Re-run the skill with live TRON2 feedback and check `skill_passed`. |
 
-[Run and replay a skill](docs/skills.md#run) · [Compare all 32 ServoP trials](docs/skills.md#results)
+[Run and replay a skill](docs/skills.md#run) · [Earlier ServoP baseline](docs/skills.md#results)
 
 <a id="preview"></a>
 ## Preview
@@ -184,9 +186,9 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 <a id="validation"></a>
 ## Validation
 
-With `0.7.0` and `dfb6622`, one boot ran `lift_carton` and `lift_pot_lid` successfully with ServoP (palm RMSE 9.04 and 5.93 mm). Another boot passed `double_dice_reorient` twice. A manually pooled guest passed the ServoJ carton transfer and the GUI ServoP dice check. The single-use dice run also passed. These are integration checks. The following carton measurements and the full 32-task comparison are from earlier runs.
+In `0.7.1`, contact checks start with the first completed 1 ms step after reset. This prevents stage attachment impulses from counting as task collisions. Contact limits are unchanged. The [controller retest](docs/servo-comparison.md#startup) covers the `0.7.0` startup readings and fix. The carton measurements below are from earlier dedicated trials.
 
-63 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+64 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | ServoP | ServoJ |
 | --- | --- | --- | --- |
