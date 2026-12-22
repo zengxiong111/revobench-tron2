@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | [RevoBench](https://github.com/BrainCoTech/RevoBench/tree/2866d9fb8623d44173f120ffb1a9c603d9dd8da5) | `2866d9f` | 工作台、场景、技能、策略和物理模型 |
 | [TRON2-Revo3](https://github.com/ENDLESS0321/tron2_revo3_description/tree/e3b5d03b5b255f5f1011df10fee51afa5fd876d1) | `e3b5d03` | `assets/assembly.urdf`、网格与 PACE 增益 |
-| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b) | `dfb6622` | `tron2_sim` 0.2.0、电机模型与虚拟机启动器 |
+| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/26ad9991ed3a054e03369f7619204be5ba1f187a) | `26ad999` | `tron2_sim` 0.2.0、电机模型与虚拟机启动器 |
 
 1. 将仓库克隆到新工作目录。后续命令沿用这个终端。
 
@@ -26,7 +26,7 @@
    git clone https://github.com/ENDLESS0321/tron2_revo3_description.git "$TRON"
    git -C "$TRON" checkout --detach e3b5d03b5b255f5f1011df10fee51afa5fd876d1
    git clone https://github.com/zengxiong111/tron2-mani-sim.git "$MANI"
-   git -C "$MANI" checkout --detach dfb6622ce93b32cfc57df6b2e4e453a6e42a556b
+   git -C "$MANI" checkout --detach 26ad9991ed3a054e03369f7619204be5ba1f187a
    cd revobench-tron2
    ```
 
@@ -83,7 +83,7 @@
 
 全部 32 个场景的虚拟机实时运行默认使用 TRON2-Mani-Sim V2.8.7 的官方 **ServoP**。建议从双骰子开始。技能指南分别列出了 ServoP、ServoJ 和预览结果。
 
-[新版运控 32 项配对复测](docs/servo-comparison.zh-CN.md)对比了 `0.6.2` 与 `0.7.1`。完整通过率为 **18/32 (56.25%) → 21/32 (65.63%)**，各任务掌心位置 RMSE 均值为 **8.70 → 9.12 mm**。两版均通过的 18 项为 **9.03 → 9.05 mm**。每项每版测一次，失败任务只统计实际执行的帧。
+[32 项 ServoP 配对复测](docs/runtime.zh-CN.md)对比了 `0.7.1` 与 `0.8.0`。通过数为 **21/32 → 22/32**，各任务掌心位置 RMSE 均值为 **9.12 → 8.34 mm**。每项每版测一次，提前停止会改变实际统计的帧区间。`0.6.2` 的结果见[上次会话对比](docs/servo-comparison.zh-CN.md)。
 
 `0.6.2` 的 [8 项抓取复测](docs/grasps.zh-CN.md)使用官方 ServoP，保持 Revo3 质量、惯量和 PACE 驱动参数。完整通过 12/24 → 14/24，其中调整的 3 项为 0/9 → 3/9。指令位置 RMSE 均值 9.07 → 8.85 mm，策略位置 RMSE 均值 14.69 → 13.92 mm。
 
@@ -118,7 +118,7 @@
 
 请使用锁定提交的控制器仓库。新旧版本均标为 `0.2.0`。升级时按下方命令强制重装 Python 客户端并重建 Arm 镜像。如果已存在 `runtime/build/guest`，请先移到仓库外。在 `$MANI` 下执行 `python runtime/prepare.py --part arm --firmware <archive>`，用授权固件归档路径替换占位符。全新安装需按第 1 步完成完整准备。适配器检查全部 16 个电机名称与力矩范围。移动式 DAM 模型需要不同的基座，本项目暂不支持。
 
-1. 在锁定版本的控制器仓库中，按 [Ubuntu 快速开始](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b#ubuntu-quick-start) 完成至 `runtime/prepare.py` 的步骤。需要 QEMU 和经授权的 V2.8.7 固件归档。将 `ISAAC_PYTHON` 设为 Isaac Sim 解释器的绝对路径。Isaac Sim 自带 USD，安装时请省略预览扩展。冒烟测试无需启动虚拟机，检查十个 1 ms 物理步。
+1. 在锁定版本的控制器仓库中，按 [Ubuntu 快速开始](https://github.com/zengxiong111/tron2-mani-sim/tree/26ad9991ed3a054e03369f7619204be5ba1f187a#ubuntu-quick-start) 完成至 `runtime/prepare.py` 的步骤。需要 QEMU 和经授权的 V2.8.7 固件归档。将 `ISAAC_PYTHON` 设为 Isaac Sim 解释器的绝对路径。Isaac Sim 自带 USD，安装时请省略预览扩展。冒烟测试无需启动虚拟机，检查十个 1 ms 物理步。
 
    ```bash
    export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
@@ -138,7 +138,9 @@
 ```
 
 - 按执行顺序多次传入 `--task`。`--repeat 2` 将列表运行两遍。`--task all` 按名称顺序选择全部 32 个场景。省略 `--output-dir` 可跳过录制，也可指定新目录保存编号回放。
-- 每轮重建 PhysX 场景、重置控制器，确认初始姿态后才推进仿真时间。实时技能仍逐帧同步双手、接触和 ServoP 或 ServoJ 指令。每条 `SCENE_RESULT` 含轮次编号。`BATCH_RESULT` 汇总总数、通过数和 `vm_boots`。任务失败会返回非零退出码。初始化或连接异常可能中断批次。
+- 每项使用全新场景。`ResetSpec` 在首个电机步前校验双臂与头部的静止初始位姿。默认 `VMPool.acquire` 每次交换最多推进 12 个物理步。上述命令追加 `--embedded` 即可使用 `EmbeddedSession`，由 RevoBench 在前后回调间推进恰好一个 1 ms 物理步，Arm 模拟环境下可能更慢。
+- 托管模式下，ServoP 输出 `runtime_health`、`fk_samples`、`command_fk_rmse_mm` 和 `fk_physx_rmse_mm`。FK 异步采样。外部虚拟机仅保留原有掌心跟踪指标。详见[测量方法](docs/runtime.zh-CN.md#feedback)。
+- 每条 `SCENE_RESULT` 包含 `status` 与 `controller_attempts`。托管通信故障可在新场景重试一次。任务失败与明确拒绝均不重试。`BATCH_RESULT` 提供 `vm_boots`、`controller_faults` 和 `incomplete`。失败或未完成的任务会返回非零退出码。初始化异常可能中断批次。
 - `HIL_VM_TIMEOUT` 限制整台虚拟机的存活时间，默认 1800 秒。长批次请提前调大。
 
 ### GUI 或命令行复用手动启动的虚拟机
@@ -188,7 +190,7 @@
 
 `0.7.1` 在重置后的首个 1 ms 物理步完成后才读取接触反馈，避免把场景挂载时的冲量当成本轮碰撞。原有接触力阈值保持不变。[运控复测](docs/servo-comparison.zh-CN.md#startup)列出了 `0.7.0` 启动时的异常读数和修复验证。下方纸箱明细来自此前的专项实验。
 
-设置两个资产路径后，64 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+设置两个资产路径后，69 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | ServoP | ServoJ |
 | --- | --- | --- | --- |

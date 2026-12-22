@@ -13,7 +13,7 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
 | --- | --- | --- |
 | [RevoBench](https://github.com/BrainCoTech/RevoBench/tree/2866d9fb8623d44173f120ffb1a9c603d9dd8da5) | `2866d9f` | Studio, scenes, skills, policies and physics |
 | [TRON2-Revo3](https://github.com/ENDLESS0321/tron2_revo3_description/tree/e3b5d03b5b255f5f1011df10fee51afa5fd876d1) | `e3b5d03` | `assets/assembly.urdf`, meshes and PACE gains |
-| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b) | `dfb6622` | `tron2_sim` 0.2.0, motor model and VM launcher |
+| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/26ad9991ed3a054e03369f7619204be5ba1f187a) | `26ad999` | `tron2_sim` 0.2.0, motor model and VM launcher |
 
 1. Clone into a new working directory. Keep this shell open for the following commands.
 
@@ -26,7 +26,7 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
    git clone https://github.com/ENDLESS0321/tron2_revo3_description.git "$TRON"
    git -C "$TRON" checkout --detach e3b5d03b5b255f5f1011df10fee51afa5fd876d1
    git clone https://github.com/zengxiong111/tron2-mani-sim.git "$MANI"
-   git -C "$MANI" checkout --detach dfb6622ce93b32cfc57df6b2e4e453a6e42a556b
+   git -C "$MANI" checkout --detach 26ad9991ed3a054e03369f7619204be5ba1f187a
    cd revobench-tron2
    ```
 
@@ -83,7 +83,7 @@ Run this command on the desktop. It checks rendered camera frames, 22 hand contr
 
 Live VM runs default to official **ServoP** with TRON2-Mani-Sim V2.8.7 for all 32 scenes. Start with the dice task. See the skill guide for separate ServoP, ServoJ and preview results.
 
-The [32-task controller retest](docs/servo-comparison.md) compares `0.6.2` with `0.7.1`. Full passes were **18/32 (56.25%) → 21/32 (65.63%)**. Mean palm position RMSE was **8.70 → 9.12 mm** across tasks and **9.03 → 9.05 mm** across the 18 that passed both runs. Each task ran once per version. Failures include only executed frames.
+The [32-task ServoP comparison](docs/runtime.md) pairs `0.7.1` with `0.8.0`. Passes were **21/32 → 22/32** and mean palm position RMSE was **9.12 → 8.34 mm**. Each task ran once per version. Early stops change the measured frame window. See the [earlier session comparison](docs/servo-comparison.md) for `0.6.2`.
 
 The [eight-task grasp retest](docs/grasps.md) in `0.6.2` used official ServoP with unchanged Revo3 mass, inertia and PACE drives. Full passes were 12/24 → 14/24, including 0/9 → 3/9 for the three revised tasks. Mean position RMSE was 9.07 → 8.85 mm against commands and 14.69 → 13.92 mm against policy requests.
 
@@ -118,7 +118,7 @@ The earlier [32-task comparison](docs/skills.md#results) records 14/32 passes on
 
 Use the pinned controller checkout. Both versions identify as `0.2.0`. For an upgrade, force-reinstall the Python client as shown below and rebuild the Arm image. Move any existing `runtime/build/guest` outside the repositories first. From `$MANI` run `python runtime/prepare.py --part arm --firmware <archive>` with the authorized archive path. A fresh checkout needs the full preparation in step 1. The adapter checks all 16 motor names and torque limits. The mobile DAM model requires a different base and is unsupported here.
 
-1. Follow [Ubuntu quick start](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b#ubuntu-quick-start) in the pinned controller checkout through `runtime/prepare.py`. This requires QEMU and an authorized V2.8.7 firmware archive. Set `ISAAC_PYTHON` to the absolute path of the Isaac Sim interpreter. Install without the preview extra because Isaac Sim supplies USD. The smoke test checks ten 1 ms steps without a VM.
+1. Follow [Ubuntu quick start](https://github.com/zengxiong111/tron2-mani-sim/tree/26ad9991ed3a054e03369f7619204be5ba1f187a#ubuntu-quick-start) in the pinned controller checkout through `runtime/prepare.py`. This requires QEMU and an authorized V2.8.7 firmware archive. Set `ISAAC_PYTHON` to the absolute path of the Isaac Sim interpreter. Install without the preview extra because Isaac Sim supplies USD. The smoke test checks ten 1 ms steps without a VM.
 
    ```bash
    export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
@@ -138,7 +138,9 @@ After setup, choose one launch mode. For live batches, run the following command
 ```
 
 - Supply `--task` in execution order. `--repeat 2` repeats the list twice. `--task all` selects all 32 scenes in name order. Omit `--output-dir` to skip recordings or provide a new directory for numbered clips.
-- Each episode rebuilds PhysX, resets the controller and checks the starting pose before advancing simulation time. The live skills still synchronize hands, contact and ServoP or ServoJ commands frame by frame. Each `SCENE_RESULT` includes the episode index. `BATCH_RESULT` gives totals, passes and `vm_boots`. A task failure yields a nonzero exit code. A setup or connection error can interrupt the batch.
+- Each task starts on a fresh stage. `ResetSpec` validates the stationary arm and head pose before the first motor step. The default `VMPool.acquire` loop advances at most 12 physics steps per exchange. Add `--embedded` to the command above for `EmbeddedSession`. RevoBench then advances exactly one 1 ms step between callbacks, which can run more slowly on emulated Arm.
+- Managed ServoP reports `runtime_health`, `fk_samples`, `command_fk_rmse_mm` and `fk_physx_rmse_mm`. FK samples are asynchronous. External guests retain palm tracking metrics only. See [measurement details](docs/runtime.md#feedback).
+- Each `SCENE_RESULT` records `status` and `controller_attempts`. A managed communication fault permits one retry on a fresh stage. Task failures and explicit rejections stay final. `BATCH_RESULT` includes `vm_boots`, `controller_faults` and `incomplete`. Failed or incomplete tasks give a nonzero exit. Setup errors can interrupt the batch.
 - `HIL_VM_TIMEOUT` limits the entire guest lifetime, default 1800 s. Set a longer timeout before long batches.
 
 ### Reusable guest for the GUI or CLI
@@ -188,7 +190,7 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 
 In `0.7.1`, contact checks start with the first completed 1 ms step after reset. This prevents stage attachment impulses from counting as task collisions. Contact limits are unchanged. The [controller retest](docs/servo-comparison.md#startup) covers the `0.7.0` startup readings and fix. The carton measurements below are from earlier dedicated trials.
 
-64 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+69 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | ServoP | ServoJ |
 | --- | --- | --- | --- |

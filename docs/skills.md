@@ -4,7 +4,7 @@
 
 **Experimental.** Live trials default to ServoP. The 32-task comparison includes `lift_carton`. Offline planning and ServoJ cover the other 31 tasks, with 27 plans accepted and 7 tasks passing repeated ServoJ trials.
 
-See the [32-task controller retest](servo-comparison.md) for palm tracking errors, executed frames and outcomes on `0.6.2` and `0.7.1`. Tables below cover the earlier policy and clearance experiments.
+The [current ServoP report](runtime.md) compares `0.7.1` and `0.8.0` with per-task outcomes, frames and FK diagnostics. The [previous test](servo-comparison.md) compares `0.6.2` and `0.7.1`. Tables below cover earlier policy and clearance experiments.
 
 [Run and replay a task](#run) · [Mapping and checks](#mapping) · [Arrival diagnostics](#arrival) · [Per-task validation](#results)
 
