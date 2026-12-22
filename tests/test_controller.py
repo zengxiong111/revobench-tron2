@@ -73,6 +73,43 @@ class ControllerMappingTest(unittest.TestCase):
             view.set_dof_actuation_forces.call_args.args[0][0, 16:], 1
         )
 
+    def test_first_contact_read_uses_the_first_completed_physics_step(self):
+        # At t=0 the tensor can still contain impulses from stage attachment.
+        view, sim = Mock(), Mock()
+        view.shared_metatype.dof_names = list(NAMES) + [
+            n for side in ("left", "right") for n in finger_names(side)
+        ]
+        for field in (
+            "positions",
+            "velocities",
+            "stiffnesses",
+            "dampings",
+            "actuation_forces",
+        ):
+            getattr(view, "get_dof_" + field).return_value = np.zeros((1, 58))
+        motors = "".join(f'<motor joint="{n}" ctrlrange="-20 20"/>' for n in NAMES)
+        observations = []
+
+        def check():
+            observations.append((plant.time, sim.fetch_results.call_count))
+            if len(observations) == 2:
+                raise RuntimeError("Contact limit")
+
+        plant = RevoBenchPlant(
+            view,
+            sim,
+            StringIO(f"<mujoco><actuator>{motors}</actuator></mujoco>"),
+            check,
+        )
+        plant.reset()
+        plant.step(np.zeros(16), np.zeros(16))
+        self.assertEqual(observations, [])
+        plant.step(np.zeros(16), np.zeros(16))
+        with self.assertRaisesRegex(RuntimeError, "Contact limit"):
+            plant.step(np.zeros(16), np.zeros(16))
+        self.assertEqual(observations, [(0.001, 1), (0.002, 2)])
+        self.assertEqual(sim.simulate.call_count, 2)
+
     def test_permuted_names(self):
         path = np.arange(42).reshape(3, 14)
         np.testing.assert_array_equal(order_arms(NAMES[:14][::-1], path[:, ::-1]), path)

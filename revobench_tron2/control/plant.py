@@ -101,7 +101,9 @@ class RevoBenchPlant:
         )
 
     def step(self, effort, external):
-        if self.before_step is not None:
+        # Contact views report the previous substep. At reset the only available
+        # impulses are from attaching the stage, before setting the starting pose.
+        if self.before_step is not None and self.time > 0:
             self.before_step()
         old = self.view.get_dof_velocities()[0, self.motor].astype(float)
         forces = self.view.get_dof_actuation_forces().copy()
