@@ -2,7 +2,7 @@
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import numpy as np
 from tron2_sim import NAMES, ControllerClient, MotorBridge
@@ -38,8 +38,8 @@ def order_arms(names, path):
 class ArmController:
     """Keep physics on the caller thread while Move and Servo requests are in flight."""
 
-    def __init__(self, plant, bridge, client, worker):
-        self.loop = SimulationLoop(plant, bridge, rate=300)
+    def __init__(self, loop, client, worker):
+        self.loop = loop
         self.client = client
         self.worker = worker
 
@@ -50,35 +50,71 @@ class ArmController:
 
     def ready(self):
         status = self._wait(self.worker.submit(self.client.wait_ready, 30, servo=True))
+        self.check_firmware(status)
+
+    @staticmethod
+    def check_firmware(status):
         if status.get("firmware") != "2.8.7":
             raise RuntimeError(f"Unexpected controller firmware: {status}")
 
     def measured(self):
         return np.asarray(self.loop.plant.state().positions, dtype=float)[:14].copy()
 
-    def move_to_start(self, goal):
+    def move_to_start(self, goal, *, servo=False):
         goal = np.array(joint_positions(goal))
-        self._wait(
-            self.worker.submit(self.client.move_j, goal, duration=5.0, target_group=2)
-        )
-        deadline = time.monotonic() + 25
         settled = None
-        while time.monotonic() < deadline:
-            feedback = self.loop.tick()
+        error = ref_error = float("inf")
+
+        def observe(feedback):
+            nonlocal settled, error, ref_error
             if feedback.command is None:
-                continue
+                settled = None
+                return
             error = np.max(np.abs(self.measured() - goal))
             ref_error = np.max(np.abs(feedback.command.positions[:14] - goal))
             if error < 0.03 and ref_error < 0.002:
-                t = self.loop.steps * self.loop.plant.dt
                 if settled is None:
-                    settled = t
-                if t - settled >= 0.4:
-                    return
+                    settled = self.loop.steps
             else:
                 settled = None
+
+        def arrived():
+            return (
+                settled is not None
+                and (self.loop.steps - settled) * self.loop.plant.dt >= 0.4
+            )
+
+        if servo:
+            # Inspect the final hold before closing the stream changes the reference.
+            ramp = self.loop.run_servo(
+                self.client,
+                "servo_j",
+                self.measured(),
+                goal,
+                duration=5.0,
+                hold=1.0,
+                clock="sim",
+                on_tick=observe,
+            )
+            if arrived():
+                return {
+                    **ramp,
+                    "measured_peak_rad": float(error),
+                    "reference_peak_rad": float(ref_error),
+                }
+        else:
+            self._wait(
+                self.worker.submit(
+                    self.client.move_j, goal, duration=5.0, target_group=2
+                )
+            )
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                observe(self.loop.tick())
+                if arrived():
+                    return None
         raise TimeoutError(
-            f"MoveJ did not settle at the initial arm target: {self.measured() - goal}"
+            f"Initial arm target did not settle: measured={error:.6f}, reference={ref_error:.6f} rad"
         )
 
     def track(self, names, path, hz=60, *, on_frame=None, preposition=True):
@@ -130,15 +166,90 @@ class ArmController:
         return result
 
 
+def require_pool_api():
+    """Earlier 0.2.0 builds have no session tokens or simulation-time ramps."""
+    try:
+        from tron2_sim import VMPool
+    except ImportError as exc:
+        raise RuntimeError(
+            "Reinstall tron2-mani-sim from dfb6622 and rebuild the Arm image"
+        ) from exc
+    return VMPool
+
+
+def vm_pool(runtime):
+    """Create an official single-worker pool, or use an external launcher."""
+    if runtime is None:
+        return nullcontext(None)
+    pool_cls = require_pool_api()
+    return pool_cls(size=1, runtime=runtime, timeout=60)
+
+
+def _activate(arm):
+    """Mirror upstream's time-zero handshake for a separately launched pool guest."""
+    loop = arm.loop
+    state = loop.plant.state()
+    deadline = time.monotonic() + 60
+    poll = 0.0
+    while time.monotonic() < deadline:
+        feedback = loop.bridge.exchange(state)
+        if (
+            feedback.command is not None
+            and feedback.receive_count > 15
+            and feedback.pose_count
+            and time.monotonic() >= poll
+        ):
+            status = arm.client.status()
+            if status["ready"] and status["servo_ready"]:
+                arm.check_firmware(status)
+                if not np.allclose(
+                    feedback.command.positions[:14],
+                    state.positions[:14],
+                    rtol=0,
+                    atol=0.002,
+                ):
+                    raise RuntimeError("Controller did not hold the reset pose")
+                return
+            poll = time.monotonic() + 0.05
+        time.sleep(loop.period)
+    raise TimeoutError("Pooled controller did not activate")
+
+
 @contextmanager
-def connect(plant, state_port=PORT, control_port=CONTROL_PORT):
-    """The caller owns the simulator. Only connect to a local isolated guest."""
+def connect(
+    plant, state_port=PORT, control_port=CONTROL_PORT, *, pool=None, pool_guest=False
+):
+    """Own only the lease or bridge, never the caller's simulation stage."""
     if not np.isclose(plant.dt, 0.001):
         raise ValueError("The TRON2 motor plant must use a 1 ms physics step")
+    if pool is not None:
+        if pool_guest:
+            raise ValueError("Choose one VM owner")
+        with (
+            pool.acquire(plant) as episode,
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            arm = ArmController(episode.loop, episode.controller, worker)
+            arm.check_firmware(episode.controller.status())
+            yield arm
+        return
+
+    options = {}
+    if pool_guest:
+        plant.reset()
+        options["pool_timeout"] = 60
     with (
-        MotorBridge(port=state_port) as bridge,
+        MotorBridge(port=state_port, **options) as bridge,
         ThreadPoolExecutor(max_workers=1) as worker,
     ):
-        arm = ArmController(plant, bridge, ControllerClient(port=control_port), worker)
-        arm.ready()
+        client = (
+            ControllerClient(port=control_port, session=bridge.session)
+            if pool_guest
+            else ControllerClient(port=control_port)
+        )
+        arm = ArmController(SimulationLoop(plant, bridge), client, worker)
+        if pool_guest:
+            _activate(arm)
+        else:
+            arm.ready()
         yield arm

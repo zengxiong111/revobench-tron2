@@ -112,13 +112,21 @@ class GuiCheck:
             )
         if i == end + 16:
             assert skills.run.enabled and skills.scene == "double_dice_reorient"
-            skills.launch()
+            if skills.args.pool_guest:
+                assert skills.pose.enabled
+                skills.first_action()
+            else:
+                skills.launch()
             self.deadline = monotonic() + 120
         if i > end + 16:
             if skills.child:
-                assert monotonic() < self.deadline, "Auto skill timed out"
+                assert monotonic() < self.deadline, "Dice skill timed out"
                 return False
             assert skills.playing, skills.status.text
+            if skills.args.pool_guest:
+                assert skills.movie.kind == "VM feedback"
+                assert skills.outcome == "Task passed", skills.outcome
+                print("VM_PLAYBACK", skills.outcome, flush=True)
             phase, done = skills.movie.apply(stage, edits, rig, 2.0)
             assert phase and not done and rig.q != rig.home
             assert np.isclose(rig.robot.base[2, 3], rig.default_base[2, 3])

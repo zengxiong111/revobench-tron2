@@ -13,7 +13,7 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
 | --- | --- | --- |
 | [RevoBench](https://github.com/BrainCoTech/RevoBench/tree/2866d9fb8623d44173f120ffb1a9c603d9dd8da5) | `2866d9f` | Studio, scenes, skills, policies and physics |
 | [TRON2-Revo3](https://github.com/ENDLESS0321/tron2_revo3_description/tree/e3b5d03b5b255f5f1011df10fee51afa5fd876d1) | `e3b5d03` | `assets/assembly.urdf`, meshes and PACE gains |
-| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/7edcbe672e906a745eb73eeb1236f63a3d7a579a) | `7edcbe6` | `tron2_sim` 0.2.0, motor model and VM launcher |
+| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b) | `dfb6622` | `tron2_sim` 0.2.0, motor model and VM launcher |
 
 1. Clone into a new working directory. Keep this shell open for the following commands.
 
@@ -26,7 +26,7 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
    git clone https://github.com/ENDLESS0321/tron2_revo3_description.git "$TRON"
    git -C "$TRON" checkout --detach e3b5d03b5b255f5f1011df10fee51afa5fd876d1
    git clone https://github.com/zengxiong111/tron2-mani-sim.git "$MANI"
-   git -C "$MANI" checkout --detach 7edcbe672e906a745eb73eeb1236f63a3d7a579a
+   git -C "$MANI" checkout --detach dfb6622ce93b32cfc57df6b2e4e453a6e42a556b
    cd revobench-tron2
    ```
 
@@ -68,11 +68,11 @@ Use Ubuntu with Git and Python 3.12 for preview. For dynamics, use a separate Is
    ```
 
    - Click Replay to play or pause. Take over the current pose with manual controls or press Reset to stop. Carton recordings must match the viewer base. Other skill clips restore their own planar mount.
-   - Start a fresh guest and wait for readiness before every Run & play. A background PhysX process executes the transfer from the default pre-grasp and automatically plays the measured result. Reset cancels the run. The temporary replay is removed on close. Use `--mode run` for a persistent export.
+   - Before Run & play, wait for a fresh guest or use a reusable guest with `--pool-guest`. A background PhysX process executes the transfer from the default pre-grasp and automatically plays the measured result. Reset cancels the run. The temporary replay is removed on close. Use `--mode run` for a persistent export.
 
 ### GUI validation
 
-Run this command on the desktop. It checks rendered camera frames, 22 hand controls, tactile contact and reset, default target switching across all 32 scenes, and automatic dice playback and reset. It prints `GUI_CHECK passed` and exits. Add `--replay ../lift_carton.usdc` to check playback and pause on the default transfer.
+Run this command on the desktop. It checks rendered camera frames, 22 hand controls, tactile contact and reset, default target switching across all 32 scenes, and automatic dice playback and reset. It prints `GUI_CHECK passed` and exits. Add `--replay ../lift_carton.usdc` to check playback and pause on the default transfer. Add `--xml "$XML" --pool-guest` with an idle pool guest to check live dice feedback and playback.
 
 ```bash
 "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --check-gui
@@ -94,7 +94,7 @@ The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09
 | Action | What to expect |
 | --- | --- |
 | Auto skill | Generate a TRON2 motion preview from the native physics reference. No VM is required. |
-| Run VM | Start a fresh guest first. Re-run the skill with live TRON2 feedback and check `skill_passed`. |
+| Run VM | Use a fresh or pooled guest. Re-run the skill with live TRON2 feedback and check `skill_passed`. |
 
 [Run and replay a skill](docs/skills.md#run) · [Compare all 32 ServoP trials](docs/skills.md#results)
 
@@ -112,22 +112,56 @@ The [32-task comparison](docs/skills.md#results) records 14/32 passes on `793f09
 <a id="simulation"></a>
 ## Simulation
 
-1. Follow [Ubuntu quick start](https://github.com/zengxiong111/tron2-mani-sim/tree/7edcbe672e906a745eb73eeb1236f63a3d7a579a#ubuntu-quick-start) in the pinned controller checkout through `runtime/prepare.py`. This requires QEMU and an authorized V2.8.7 firmware archive. Set `ISAAC_PYTHON` to the absolute path of the Isaac Sim interpreter. Install without the preview extra because Isaac Sim supplies USD. The smoke test checks ten 1 ms steps without a VM.
+### Prepare the fixed-base DACH model
+
+Use the pinned controller checkout. Both versions identify as `0.2.0`. For an upgrade, force-reinstall the Python client as shown below and rebuild the Arm image. Move any existing `runtime/build/guest` outside the repositories first. From `$MANI` run `python runtime/prepare.py --part arm --firmware <archive>` with the authorized archive path. A fresh checkout needs the full preparation in step 1. The adapter checks all 16 motor names and torque limits. The mobile DAM model requires a different base and is unsupported here.
+
+1. Follow [Ubuntu quick start](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b#ubuntu-quick-start) in the pinned controller checkout through `runtime/prepare.py`. This requires QEMU and an authorized V2.8.7 firmware archive. Set `ISAAC_PYTHON` to the absolute path of the Isaac Sim interpreter. Install without the preview extra because Isaac Sim supplies USD. The smoke test checks ten 1 ms steps without a VM.
 
    ```bash
    export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
    export XML="$MANI/runtime/build/model/xml/robot.xml"
-   "$ISAAC_PYTHON" -m pip install "$MANI" . scipy==1.15.3 trimesh==4.5.1
+   "$ISAAC_PYTHON" -m pip install --force-reinstall --no-deps "$MANI"
+   "$ISAAC_PYTHON" -m pip install . scipy==1.15.3 trimesh==4.5.1
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode smoke --xml "$XML"
    ```
 
-2. In a second terminal in the adapter directory, start a fresh isolated guest for each run. Wait for `Ready. Start the simulation client`. Only one client can use the guest. The loopback ports default to 28477 and 28479.
+### Automatic VM reuse for CLI runs
+
+After setup, choose one launch mode. For live batches, run the following command in the adapter directory with the GUI dependencies installed. `--vm-runtime` allocates its own ports, defaults to the prepared DACH XML and closes the VM on exit.
+
+```bash
+"$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --physics-only \
+  --vm-runtime "$MANI/runtime" --task lift_carton --task lift_pot_lid --output-dir ../paired-run
+```
+
+- Supply `--task` in execution order. `--repeat 2` repeats the list twice. `--task all` selects all 32 scenes in name order. Omit `--output-dir` to skip recordings or provide a new directory for numbered clips.
+- Each episode rebuilds PhysX, resets the controller and checks the starting pose before advancing simulation time. The live skills still synchronize hands, contact and ServoP or ServoJ commands frame by frame. Each `SCENE_RESULT` includes the episode index. `BATCH_RESULT` gives totals, passes and `vm_boots`. A task failure yields a nonzero exit code. A setup or connection error can interrupt the batch.
+- `HIL_VM_TIMEOUT` limits the entire guest lifetime, default 1800 s. Set a longer timeout before long batches.
+
+### Reusable guest for the GUI or CLI
+
+1. Start a guest once in a second terminal from the adapter directory. Wait for the readiness message.
+
+   ```bash
+   HIL_POOL=1 bash ../tron2-mani-sim/runtime/run_vm.sh
+   ```
+
+2. In the first terminal run the GUI below. Each Run VM or Run & play uses a separate session. The same `--pool-guest` option works with `--mode run` and `--xml`. Connect one client at a time. Stop the idle launcher with Ctrl+C when finished.
+
+   ```bash
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --xml "$XML" --pool-guest
+   ```
+
+### Single-use guest
+
+1. In a second terminal in the adapter directory, start a fresh isolated guest for each run. Wait for `Ready. Start the simulation client`. Only one client can use the guest. The loopback ports default to 28477 and 28479.
 
    ```bash
    bash ../tron2-mani-sim/runtime/run_vm.sh
    ```
 
-3. In the first terminal, run the default transfer. Inspect `SCENE_RESULT` and play the timeline in the exported USD. Omit `--output` to skip replay generation. For alternative ports, match `--state-port` and `--control-port` to the guest's `HIL_STATE_PORT` and `HIL_CONTROL_PORT`.
+2. In the first terminal, run the default transfer. Inspect `SCENE_RESULT` and play the timeline in the exported USD. Omit `--output` to skip replay generation. For alternative ports, match `--state-port` and `--control-port` to the guest's `HIL_STATE_PORT` and `HIL_CONTROL_PORT`.
 
    ```bash
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --xml "$XML" --output ../lift_carton.usdc
@@ -150,7 +184,9 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 <a id="validation"></a>
 ## Validation
 
-55 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
+With `0.7.0` and `dfb6622`, one boot ran `lift_carton` and `lift_pot_lid` successfully with ServoP (palm RMSE 9.04 and 5.93 mm). Another boot passed `double_dice_reorient` twice. A manually pooled guest passed the ServoJ carton transfer and the GUI ServoP dice check. The single-use dice run also passed. These are integration checks. The following carton measurements and the full 32-task comparison are from earlier runs.
+
+63 offline tests passed with both asset paths set, including composition of all 32 scenes. A default ServoP run and three separate ServoJ runs passed the adapted [carton checks](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py) on Isaac Sim 5.1. Timing and contact forces vary by host.
 
 | Check | Requirement | ServoP | ServoJ |
 | --- | --- | --- | --- |
@@ -164,6 +200,8 @@ The adapter sends the default DACH controller end effector in `base_Link`, left 
 ```bash
 "$ISAAC_PYTHON" -B run_carton_controller.py "$BENCH" "$TRON" "$XML"
 ```
+
+For the standalone diagnostic, add `--vm-runtime "$MANI/runtime" --servo-start` to launch a managed guest and preposition with the upstream `run_servo` simulation clock. The 5 s ServoJ ramp has a 1 s hold. The measured and reference joint errors must stay below 0.03 and 0.002 rad respectively for the last 0.4 s. This does not change the default ServoP scene path.
 
 <a id="limits"></a>
 ## Limits

@@ -19,7 +19,7 @@ Run the commands from the repository root after completing setup in the README. 
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode skill --task all
    ```
 
-2. For live dynamics, follow [simulation setup](../README.md#simulation) and start a fresh guest per attempt. With `--xml` in the GUI click Run VM, or run the command below. The CLI also requires the GUI dependencies for the native skills. Replay a clip in its matching scene. A failed trial can produce a partial clip.
+2. For live dynamics, follow [simulation setup](../README.md#simulation) and choose a fresh guest per attempt or `--pool-guest` with a running `HIL_POOL=1` guest. For automatic CLI batches replace `--xml "$XML"` with `--vm-runtime "$MANI/runtime"` and use `--output-dir` for multiple recordings. With `--xml` in the GUI click Run VM, or run the command below. The CLI also requires the GUI dependencies for the native skills. Replay a clip in its matching scene. A failed trial can produce a partial clip.
 
    ```bash
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --physics-only --task double_dice_reorient --xml "$XML" --output ../dice-live.usdc

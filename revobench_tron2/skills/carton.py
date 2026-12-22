@@ -305,7 +305,13 @@ def execute(args, src, scene):
                 if not np.isfinite(plant.view.get_dof_positions()).all():
                     raise RuntimeError("Invalid physics state")
             else:
-                with connect(plant, args.state_port, args.control_port) as controller:
+                with connect(
+                    plant,
+                    args.state_port,
+                    args.control_port,
+                    pool=getattr(args, "pool", None),
+                    pool_guest=getattr(args, "pool_guest", False),
+                ) as controller:
                     result["arm_mode"] = args.arm_mode
                     if cartesian:
                         result.update(

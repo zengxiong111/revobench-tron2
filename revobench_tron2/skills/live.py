@@ -284,7 +284,13 @@ def run_skill(args, src, robot, names, q, model, report):
             chains = [Chain(robot, s) for s in ("left", "right")]
         report["skill_passed"] = False
         with (
-            connect(plant, args.state_port, args.control_port) as control,
+            connect(
+                plant,
+                args.state_port,
+                args.control_port,
+                pool=getattr(args, "pool", None),
+                pool_guest=getattr(args, "pool_guest", False),
+            ) as control,
             control.client.servo_stream() as stream,
         ):
             native = getattr(getattr(sim, "task", None), "before_step", None)

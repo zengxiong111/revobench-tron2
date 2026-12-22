@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from copy import copy
 from pathlib import Path
 
 
@@ -26,14 +27,68 @@ def physics_app():
     return app
 
 
+def _execute(args, src, tasks):
+    if args.task != "lift_carton" and args.mode in ("run", "skill"):
+        from revobench_tron2.skills.runner import check_all, execute_skill
+
+        if args.task == "all":
+            return check_all(args, src, tasks)
+        return execute_skill(args, src)
+    from revobench_tron2.skills.carton import execute
+
+    return execute(args, src, tasks[args.task])
+
+
+def _failed(result):
+    return any(
+        result.get(k) is False for k in ("transfer_passed", "ik_passed", "skill_passed")
+    )
+
+
+def run_episodes(args, src, tasks, names):
+    """Build each scene anew. Only the upstream Arm VM persists across runs."""
+    from revobench_tron2.control.controller import vm_pool
+
+    passed = 0
+    with vm_pool(args.vm_runtime) as pool:
+        for i, name in enumerate(names, 1):
+            options = copy(args)
+            options.pool = pool
+            options.task = name
+            if args.output_dir:
+                options.output = args.output_dir / f"{i:03d}-{name}.usdc"
+            result = _execute(options, src, tasks)
+            result["episode"] = i
+            result["servo_clock"] = "sim"
+            if pool is not None:
+                result["vm_boots"] = pool.boots
+            if args.pool_guest or pool is not None:
+                result["vm_mode"] = "managed" if pool is not None else "external_pool"
+            passed += int(not _failed(result))
+            print("\nSCENE_RESULT", json.dumps(result, allow_nan=False), flush=True)
+    if len(names) > 1:
+        print(
+            "BATCH_RESULT",
+            json.dumps(
+                {
+                    "total": len(names),
+                    "passed": passed,
+                    "vm_boots": pool.boots if pool is not None else None,
+                }
+            ),
+            flush=True,
+        )
+    return passed != len(names)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revobench", type=Path)
     parser.add_argument("description", type=Path)
     parser.add_argument(
         "--task",
-        default="lift_carton",
-        help="Scene name, or all for the 31 non-carton plans in skill mode",
+        action="append",
+        help="Scene name (default lift_carton). Repeat with a pooled VM, or use all.",
     )
     parser.add_argument(
         "--mode", choices=["preview", "smoke", "run", "gui", "skill"], default="preview"
@@ -52,8 +107,28 @@ def main():
         default="servop",
         help="Live VM control only. ServoP streams Cartesian poses, ServoJ replays joint plans.",
     )
-    parser.add_argument("--state-port", type=int, default=28477)
-    parser.add_argument("--control-port", type=int, default=28479)
+    vm = parser.add_mutually_exclusive_group()
+    vm.add_argument(
+        "--vm-runtime",
+        type=Path,
+        help="Run with an automatic VMPool from the prepared tron2-mani-sim/runtime directory",
+    )
+    vm.add_argument(
+        "--pool-guest",
+        action="store_true",
+        help="Connect to a running HIL_POOL=1 guest (run or gui)",
+    )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Run the task list this many times with a pooled VM",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, help="New directory for numbered live replays"
+    )
+    parser.add_argument("--state-port", type=int)
+    parser.add_argument("--control-port", type=int)
     parser.add_argument(
         "--base-y",
         type=float,
@@ -85,6 +160,46 @@ def main():
         help="Left and right upper die faces",
     )
     args = parser.parse_args()
+    names = args.task or ["lift_carton"]
+    args.task = names[0]
+    if args.vm_runtime:
+        if (
+            args.mode != "run"
+            or args.state_port is not None
+            or args.control_port is not None
+        ):
+            parser.error("--vm-runtime requires --mode run and assigns its own ports")
+        args.vm_runtime = args.vm_runtime.resolve()
+        if not (args.vm_runtime / "run_vm.sh").is_file():
+            parser.error("--vm-runtime expects tron2-mani-sim/runtime")
+        if args.xml is None:
+            args.xml = args.vm_runtime / "build/model/xml/robot.xml"
+    if args.pool_guest and (args.mode not in ("run", "gui") or not args.xml):
+        parser.error("--pool-guest requires run or gui with --xml")
+    if args.pool_guest or args.vm_runtime:
+        from revobench_tron2.control.controller import require_pool_api
+
+        try:
+            require_pool_api()
+        except RuntimeError as exc:
+            parser.error(str(exc))
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
+    if (
+        len(names) > 1
+        or args.repeat != 1
+        or (args.task == "all" and args.mode == "run")
+    ):
+        if args.mode != "run" or not (args.vm_runtime or args.pool_guest):
+            parser.error("Multiple runs require --vm-runtime or --pool-guest")
+        if args.output:
+            parser.error("For multiple runs use --output-dir")
+    if args.state_port is None:
+        args.state_port = 28477
+    if args.control_port is None:
+        args.control_port = 28479
+    if args.output_dir and (args.mode != "run" or args.output):
+        parser.error("--output-dir requires run without --output")
     if args.physics_only and args.mode not in ("run", "smoke", "skill"):
         parser.error("--physics-only requires --mode run, smoke or skill")
     if args.check_gui and (args.mode != "gui" or args.task != "lift_carton"):
@@ -106,7 +221,11 @@ def main():
         parser.error("Choose a single task for --output")
     if not args.text.strip():
         parser.error("--text needs at least one visible character")
-    if args.task not in tasks and not batch:
+    if args.mode == "run" and names == ["all"]:
+        if len(tasks) != 32 or "lift_carton" not in tasks:
+            parser.error("Live --task all requires the pinned 32 RevoBench scenes")
+        names = sorted(tasks)
+    if not batch and (not names or any(n not in tasks for n in names)):
         parser.error(f"Available scenes: {sorted(tasks)}")
     if args.mode == "skill" and args.task == "lift_carton":
         parser.error("Use --mode run for lift_carton")
@@ -120,6 +239,18 @@ def main():
         args.output.exists() or args.output.suffix not in (".usd", ".usdc")
     ):
         parser.error("Choose a new .usd or .usdc path outside the repositories")
+    if args.xml and args.mode in ("run", "gui", "smoke"):
+        from revobench_tron2.control.plant import dach_motor_limits
+
+        try:
+            dach_motor_limits(args.xml)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+    if args.output_dir:
+        args.output_dir = args.output_dir.resolve()
+        if args.output_dir.exists():
+            parser.error("--output-dir must be a new directory")
+        args.output_dir.mkdir(parents=True)
     if args.mode == "gui":
         if not os.environ.get("DISPLAY"):
             parser.error("Run the GUI from an Ubuntu desktop terminal")
@@ -169,16 +300,14 @@ def main():
                 raise RuntimeError("GUI closed before checks completed")
             app.close()
             return
-        if args.task != "lift_carton" and args.mode in ("run", "skill"):
+        if args.mode in ("run", "skill"):
             sys.path.insert(0, str(src.parent))
-            from revobench_tron2.skills.runner import check_all, execute_skill
-
-            result = check_all(args, src, tasks) if batch else execute_skill(args, src)
+        if args.mode == "run":
+            failed = run_episodes(args, src, tasks, names * args.repeat)
         else:
-            from revobench_tron2.skills.carton import execute
-
-            result = execute(args, src, tasks[args.task])
-        print("\nSCENE_RESULT", json.dumps(result, allow_nan=False), flush=True)
+            result = _execute(args, src, tasks)
+            print("\nSCENE_RESULT", json.dumps(result, allow_nan=False), flush=True)
+            failed = _failed(result)
     except Exception:
         if app:
             # Kit's fast shutdown exits the process, so report the error first.
@@ -188,9 +317,6 @@ def main():
             app.app.post_quit(1)
             app.close()
         raise
-    failed = any(
-        result.get(k) is False for k in ("transfer_passed", "ik_passed", "skill_passed")
-    )
     if app:
         if failed:
             app.app.post_quit(1)

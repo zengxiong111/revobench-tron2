@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | [RevoBench](https://github.com/BrainCoTech/RevoBench/tree/2866d9fb8623d44173f120ffb1a9c603d9dd8da5) | `2866d9f` | 工作台、场景、技能、策略和物理模型 |
 | [TRON2-Revo3](https://github.com/ENDLESS0321/tron2_revo3_description/tree/e3b5d03b5b255f5f1011df10fee51afa5fd876d1) | `e3b5d03` | `assets/assembly.urdf`、网格与 PACE 增益 |
-| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/7edcbe672e906a745eb73eeb1236f63a3d7a579a) | `7edcbe6` | `tron2_sim` 0.2.0、电机模型与虚拟机启动器 |
+| [TRON2-Mani-Sim](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b) | `dfb6622` | `tron2_sim` 0.2.0、电机模型与虚拟机启动器 |
 
 1. 将仓库克隆到新工作目录。后续命令沿用这个终端。
 
@@ -26,7 +26,7 @@
    git clone https://github.com/ENDLESS0321/tron2_revo3_description.git "$TRON"
    git -C "$TRON" checkout --detach e3b5d03b5b255f5f1011df10fee51afa5fd876d1
    git clone https://github.com/zengxiong111/tron2-mani-sim.git "$MANI"
-   git -C "$MANI" checkout --detach 7edcbe672e906a745eb73eeb1236f63a3d7a579a
+   git -C "$MANI" checkout --detach dfb6622ce93b32cfc57df6b2e4e453a6e42a556b
    cd revobench-tron2
    ```
 
@@ -68,11 +68,11 @@
    ```
 
    - 点击 Replay 播放或暂停。手动控制可接管当前姿态，Reset 可停止。纸箱回放的基座必须匹配当前安装位置，其他技能回放会恢复其平面安装位姿。
-   - 每次点击 Run & play 前均需启动新的控制器虚拟机并等待就绪。后台 PhysX 进程从默认预抓取位执行搬运，完成后自动回放实测结果。运行时 Reset 可取消。临时回放随窗口关闭而清理，持久导出请用 `--mode run`。
+   - 点击 Run & play 前请等待新虚拟机就绪，或通过 `--pool-guest` 复用虚拟机。后台 PhysX 进程从默认预抓取位执行搬运，完成后自动回放实测结果。运行时 Reset 可取消。临时回放随窗口关闭而清理，持久导出请用 `--mode run`。
 
 ### 界面验证
 
-在桌面运行以下命令，程序完成相机取帧、双手 22 项操作、触觉接触与复位、32 个场景的默认目标切换、双骰子自动操作回放与复位后打印 `GUI_CHECK passed` 并退出。可附加 `--replay ../lift_carton.usdc` 检查默认搬运的播放和暂停。
+在桌面运行以下命令，程序完成相机取帧、双手 22 项操作、触觉接触与复位、32 个场景的默认目标切换、双骰子自动操作回放与复位后打印 `GUI_CHECK passed` 并退出。可附加 `--replay ../lift_carton.usdc` 检查默认搬运的播放和暂停。准备好空闲的可复用虚拟机后，可附加 `--xml "$XML" --pool-guest` 检查双骰子任务的实时反馈和回放。
 
 ```bash
 "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --check-gui
@@ -94,7 +94,7 @@
 | 操作 | 预期结果 |
 | --- | --- |
 | Auto skill | 根据原版物理仿真生成 TRON2 运动预览，无需虚拟机。 |
-| Run VM | 先启动新的虚拟机，再用 TRON2 实时反馈运行技能，检查 `skill_passed`。 |
+| Run VM | 使用单次或可复用的虚拟机，通过 TRON2 实时反馈运行技能，检查 `skill_passed`。 |
 
 [运行与回放技能](docs/skills.zh-CN.md#run) · [查看 32 项 ServoP 对比](docs/skills.zh-CN.md#results)
 
@@ -112,22 +112,56 @@
 <a id="simulation"></a>
 ## 运行仿真
 
-1. 在锁定版本的控制器仓库中，按 [Ubuntu 快速开始](https://github.com/zengxiong111/tron2-mani-sim/tree/7edcbe672e906a745eb73eeb1236f63a3d7a579a#ubuntu-quick-start) 完成至 `runtime/prepare.py` 的步骤。需要 QEMU 和经授权的 V2.8.7 固件归档。将 `ISAAC_PYTHON` 设为 Isaac Sim 解释器的绝对路径。Isaac Sim 自带 USD，安装时请省略预览扩展。冒烟测试无需启动虚拟机，检查十个 1 ms 物理步。
+### 准备固定基座 DACH 模型
+
+请使用锁定提交的控制器仓库。新旧版本均标为 `0.2.0`。升级时按下方命令强制重装 Python 客户端并重建 Arm 镜像。如果已存在 `runtime/build/guest`，请先移到仓库外。在 `$MANI` 下执行 `python runtime/prepare.py --part arm --firmware <archive>`，用授权固件归档路径替换占位符。全新安装需按第 1 步完成完整准备。适配器检查全部 16 个电机名称与力矩范围。移动式 DAM 模型需要不同的基座，本项目暂不支持。
+
+1. 在锁定版本的控制器仓库中，按 [Ubuntu 快速开始](https://github.com/zengxiong111/tron2-mani-sim/tree/dfb6622ce93b32cfc57df6b2e4e453a6e42a556b#ubuntu-quick-start) 完成至 `runtime/prepare.py` 的步骤。需要 QEMU 和经授权的 V2.8.7 固件归档。将 `ISAAC_PYTHON` 设为 Isaac Sim 解释器的绝对路径。Isaac Sim 自带 USD，安装时请省略预览扩展。冒烟测试无需启动虚拟机，检查十个 1 ms 物理步。
 
    ```bash
    export ISAAC_PYTHON=/path/to/isaac-environment/bin/python
    export XML="$MANI/runtime/build/model/xml/robot.xml"
-   "$ISAAC_PYTHON" -m pip install "$MANI" . scipy==1.15.3 trimesh==4.5.1
+   "$ISAAC_PYTHON" -m pip install --force-reinstall --no-deps "$MANI"
+   "$ISAAC_PYTHON" -m pip install . scipy==1.15.3 trimesh==4.5.1
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode smoke --xml "$XML"
    ```
 
-2. 在第二个终端进入适配器目录，每次运行都启动新的隔离虚拟机。等待 `Ready. Start the simulation client` 提示。每台虚拟机只能连接一个客户端。默认本机回环端口为 28477 和 28479。
+### 命令行自动复用虚拟机
+
+准备完成后任选一种启动方式。批量实测请安装 GUI 依赖，在适配器目录运行以下命令。`--vm-runtime` 自动分配端口，默认读取已准备好的 DACH XML，退出时关闭虚拟机。
+
+```bash
+"$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --physics-only \
+  --vm-runtime "$MANI/runtime" --task lift_carton --task lift_pot_lid --output-dir ../paired-run
+```
+
+- 按执行顺序多次传入 `--task`。`--repeat 2` 将列表运行两遍。`--task all` 按名称顺序选择全部 32 个场景。省略 `--output-dir` 可跳过录制，也可指定新目录保存编号回放。
+- 每轮重建 PhysX 场景、重置控制器，确认初始姿态后才推进仿真时间。实时技能仍逐帧同步双手、接触和 ServoP 或 ServoJ 指令。每条 `SCENE_RESULT` 含轮次编号。`BATCH_RESULT` 汇总总数、通过数和 `vm_boots`。任务失败会返回非零退出码。初始化或连接异常可能中断批次。
+- `HIL_VM_TIMEOUT` 限制整台虚拟机的存活时间，默认 1800 秒。长批次请提前调大。
+
+### GUI 或命令行复用手动启动的虚拟机
+
+1. 在第二个终端进入适配器目录，启动一次虚拟机并等待就绪提示。
+
+   ```bash
+   HIL_POOL=1 bash ../tron2-mani-sim/runtime/run_vm.sh
+   ```
+
+2. 在第一个终端按下方命令启动 GUI。每次点击 Run VM 或 Run & play 都会建立独立会话。命令行也可将 `--pool-guest` 与 `--mode run` 和 `--xml` 配合使用。每次仅连接一个客户端，用完后在虚拟机空闲时按 Ctrl+C 停止启动器。
+
+   ```bash
+   "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode gui --xml "$XML" --pool-guest
+   ```
+
+### 单次启动虚拟机
+
+1. 在第二个终端进入适配器目录，每次运行都启动新的隔离虚拟机。等待 `Ready. Start the simulation client` 提示。每台虚拟机只能连接一个客户端。默认本机回环端口为 28477 和 28479。
 
    ```bash
    bash ../tron2-mani-sim/runtime/run_vm.sh
    ```
 
-3. 回到第一个终端执行默认搬运。查看 `SCENE_RESULT`，打开导出的 USD 并播放时间轴。省略 `--output` 可跳过回放生成。若自定义端口，请分别将 `--state-port` 和 `--control-port` 与虚拟机的 `HIL_STATE_PORT` 和 `HIL_CONTROL_PORT` 对齐。
+2. 回到第一个终端执行默认搬运。查看 `SCENE_RESULT`，打开导出的 USD 并播放时间轴。省略 `--output` 可跳过回放生成。若自定义端口，请分别将 `--state-port` 和 `--control-port` 与虚拟机的 `HIL_STATE_PORT` 和 `HIL_CONTROL_PORT` 对齐。
 
    ```bash
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --xml "$XML" --output ../lift_carton.usdc
@@ -150,7 +184,9 @@
 <a id="validation"></a>
 ## 验证结果
 
-设置两个资产路径后，55 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
+使用 `0.7.0` 与 `dfb6622`，一次启动连续通过 ServoP 的 `lift_carton` 和 `lift_pot_lid`，掌心位置 RMSE 分别为 9.04 和 5.93 mm。另一次启动连续两次通过 `double_dice_reorient`。手动复用虚拟机通过了 ServoJ 纸箱搬运和 GUI 的 ServoP 双骰子检查。单次启动的双骰子任务也通过。这些结果用于验证集成。下方纸箱指标与完整的 32 项对比来自之前的测试。
+
+设置两个资产路径后，63 项离线测试通过，覆盖全部 32 个场景的组合加载。一次默认 ServoP 运行和三次独立的 ServoJ 运行均在 Isaac Sim 5.1 通过了适配后的[纸箱任务检查](https://github.com/BrainCoTech/RevoBench/blob/2866d9fb8623d44173f120ffb1a9c603d9dd8da5/src/revobench/carton.py)。时序与接触力会随主机环境变化。
 
 | 检查项 | 要求 | ServoP | ServoJ |
 | --- | --- | --- | --- |
@@ -164,6 +200,8 @@
 ```bash
 "$ISAAC_PYTHON" -B run_carton_controller.py "$BENCH" "$TRON" "$XML"
 ```
+
+独立诊断可追加 `--vm-runtime "$MANI/runtime" --servo-start`，自动启动虚拟机并用上游 `run_servo` 的仿真时钟定位。ServoJ 插值 5 秒后保持 1 秒，最后 0.4 秒实测和参考关节误差须分别持续低于 0.03 和 0.002 rad。该选项不改变场景默认的 ServoP 流程。
 
 <a id="limits"></a>
 ## 适用范围

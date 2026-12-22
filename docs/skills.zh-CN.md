@@ -19,7 +19,7 @@
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode skill --task all
    ```
 
-2. 测试实时动力学时，先完成[运行仿真](../README.zh-CN.md#simulation)中的准备，每次实验都启动一台新虚拟机。可在带 `--xml` 的界面中点击 Run VM，也可运行以下命令。命令行运行原版技能同样需要 GUI 依赖。回放时选择匹配的场景。失败的实验也可能输出部分回放。
+2. 测试实时动力学时，先完成[运行仿真](../README.zh-CN.md#simulation)中的准备，每次启动新虚拟机，或通过 `--pool-guest` 连接运行中的 `HIL_POOL=1` 虚拟机。命令行自动批量运行时将 `--xml "$XML"` 替换为 `--vm-runtime "$MANI/runtime"`，多份回放使用 `--output-dir`。可在带 `--xml` 的界面中点击 Run VM，也可运行以下命令。命令行运行原版技能同样需要 GUI 依赖。回放时选择匹配的场景。失败的实验也可能输出部分回放。
 
    ```bash
    "$ISAAC_PYTHON" -B tron2_scene.py "$BENCH" "$TRON" --mode run --arm-mode servop --physics-only --task double_dice_reorient --xml "$XML" --output ../dice-live.usdc

@@ -34,7 +34,11 @@ class ControllerMappingTest(unittest.TestCase):
             getattr(view, "get_dof_" + prop).return_value = np.ones((1, 58))
         motors = "".join(f'<motor joint="{n}" ctrlrange="-20 20"/>' for n in NAMES)
         plant = RevoBenchPlant(
-            view, sim, StringIO(f"<mujoco><actuator>{motors}</actuator></mujoco>")
+            view,
+            sim,
+            StringIO(
+                f"<mujoco><worldbody><body><joint type='free' stiffness='1e09'/></body></worldbody><actuator>{motors}</actuator></mujoco>"
+            ),
         )
         np.testing.assert_array_equal(plant.state().positions, np.arange(16)[::-1])
         for setter in (view.set_dof_stiffnesses, view.set_dof_dampings):
@@ -48,7 +52,11 @@ class ControllerMappingTest(unittest.TestCase):
         np.testing.assert_array_equal(values[16:], q.flatten()[::-1])
         with self.assertRaises(ValueError):
             plant.set_fingers(q + 2)
+        plant.reset()
+        self.assertEqual(plant.time, 0.0)
         plant.step(np.arange(16), np.ones(16))
+        with self.assertRaisesRegex(RuntimeError, "fresh"):
+            plant.reset()
         forces = view.set_dof_actuation_forces.call_args.args[0][0]
         np.testing.assert_array_equal(forces[:16], np.arange(16, 0, -1))
         np.testing.assert_array_equal(forces[16:], 1)

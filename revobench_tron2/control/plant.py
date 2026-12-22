@@ -14,6 +14,31 @@ def finger_names(side):
             yield f"{side}_{finger}_{joint}_joint"
 
 
+def dach_motor_limits(xml):
+    """Reject a floating DAM or incomplete model before Kit or QEMU startup."""
+    try:
+        root = ET.parse(xml)
+    except ET.ParseError as exc:
+        raise ValueError(f"Invalid TRON2 model XML: {exc}") from exc
+    motors = root.findall("actuator/motor")
+    if len(motors) != len(NAMES) or {m.get("joint") for m in motors} != set(NAMES):
+        raise ValueError(
+            "Use the fixed DACH_TRON2A robot.xml (16 motors), not the mobile DAM model"
+        )
+    bounds = {m.get("joint"): m.get("ctrlrange", "").split() for m in motors}
+    try:
+        limits = np.asarray([bounds[n] for n in NAMES], dtype=float)
+    except ValueError as exc:
+        raise ValueError("Invalid motor limits") from exc
+    if (
+        limits.shape != (16, 2)
+        or not np.isfinite(limits).all()
+        or (limits[:, 0] >= limits[:, 1]).any()
+    ):
+        raise ValueError("Invalid motor limits")
+    return limits
+
+
 class RevoBenchPlant:
     """Own simulation stepping while attached. The caller provides a ready 58-DOF view."""
 
@@ -32,17 +57,7 @@ class RevoBenchPlant:
         self.motor = np.array([names.index(n) for n in NAMES])
         self.fingers = np.array([names.index(n) for n in fingers])
         self.instance = np.zeros(1, dtype=np.int32)
-        motors = ET.parse(xml).findall("actuator/motor")
-        bounds = {m.get("joint"): m.get("ctrlrange") for m in motors}
-        if len(motors) != 16 or set(bounds) != set(NAMES):
-            raise ValueError("Expected DACH_TRON2A motor limits")
-        self.limits = np.array([np.fromstring(bounds[n], sep=" ") for n in NAMES])
-        if (
-            self.limits.shape != (16, 2)
-            or not np.isfinite(self.limits).all()
-            or (self.limits[:, 0] >= self.limits[:, 1]).any()
-        ):
-            raise ValueError("Invalid motor limits")
+        self.limits = dach_motor_limits(xml)
         self.payload = None
         self.bias = np.zeros(16)
         self.bias_peak = 0.0
@@ -55,6 +70,15 @@ class RevoBenchPlant:
             gains = getattr(view, "get_dof_" + attr)().copy()
             gains[0, self.motor] = 0
             getattr(view, "set_dof_" + attr)(gains, self.instance)
+
+    def reset(self):
+        """Accept a new lease only on a newly constructed, unstepped scene.
+
+        attached() creates the robot and objects at the task-specific reset pose.
+        Rewinding only the robot on a used stage would retain object contacts.
+        """
+        if self.time != 0:
+            raise RuntimeError("Each RevoBench episode requires a fresh PhysX stage")
 
     def set_fingers(self, targets):
         targets = np.asarray(targets, dtype=float)
