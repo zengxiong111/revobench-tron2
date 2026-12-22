@@ -40,16 +40,18 @@ def _execute(args, src, tasks):
 
 
 def _failed(result):
-    return any(
+    return "controller_error" in result or any(
         result.get(k) is False for k in ("transfer_passed", "ik_passed", "skill_passed")
     )
 
 
 def run_episodes(args, src, tasks, names):
     """Build each scene anew. Only the upstream Arm VM persists across runs."""
+    from tron2_sim import ControllerFault, ControlRejected
+
     from revobench_tron2.control.controller import vm_pool
 
-    passed = 0
+    passed = faults = incomplete = 0
     with vm_pool(args.vm_runtime) as pool:
         for i, name in enumerate(names, 1):
             options = copy(args)
@@ -57,7 +59,43 @@ def run_episodes(args, src, tasks, names):
             options.task = name
             if args.output_dir:
                 options.output = args.output_dir / f"{i:03d}-{name}.usdc"
-            result = _execute(options, src, tasks)
+            for attempt in (1, 2):
+                try:
+                    result = _execute(options, src, tasks)
+                    break
+                except (
+                    ControllerFault,
+                    ControlRejected,
+                    ConnectionError,
+                    TimeoutError,
+                ) as exc:
+                    faults += 1
+                    error = {"kind": type(exc).__name__, "message": str(exc)}
+                    print(
+                        "\nCONTROLLER_FAULT",
+                        json.dumps(
+                            dict(task=name, episode=i, attempt=attempt, **error)
+                        ),
+                        flush=True,
+                    )
+                    if pool is None or attempt == 2 or isinstance(exc, ControlRejected):
+                        result = {
+                            "task": name,
+                            "mode": "run",
+                            "controller_error": error,
+                        }
+                        incomplete += 1
+                        break
+            result["controller_attempts"] = attempt
+            result["status"] = (
+                "controller_error"
+                if "controller_error" in result
+                else "task_failed"
+                if _failed(result)
+                else "passed"
+            )
+            if getattr(options, "embedded", False):
+                result["embedded"] = True
             result["episode"] = i
             result["servo_clock"] = "sim"
             if pool is not None:
@@ -73,6 +111,8 @@ def run_episodes(args, src, tasks, names):
                 {
                     "total": len(names),
                     "passed": passed,
+                    "controller_faults": faults,
+                    "incomplete": incomplete,
                     "vm_boots": pool.boots if pool is not None else None,
                 }
             ),
@@ -106,6 +146,11 @@ def main():
         choices=("servop", "servoj"),
         default="servop",
         help="Live VM control only. ServoP streams Cartesian poses, ServoJ replays joint plans.",
+    )
+    parser.add_argument(
+        "--embedded",
+        action="store_true",
+        help="Host-owned PhysX stepping with --vm-runtime",
     )
     vm = parser.add_mutually_exclusive_group()
     vm.add_argument(
@@ -162,6 +207,8 @@ def main():
     args = parser.parse_args()
     names = args.task or ["lift_carton"]
     args.task = names[0]
+    if args.embedded and not args.vm_runtime:
+        parser.error("--embedded requires --vm-runtime")
     if args.vm_runtime:
         if (
             args.mode != "run"

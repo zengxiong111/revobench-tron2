@@ -78,6 +78,41 @@ class CartesianTests(TestCase):
             with self.assertRaises(ValueError):
                 self.frames.targets(invalid)
 
+    def test_runtime_fk_alignment_and_freshness(self):
+        driver = PalmStream.__new__(PalmStream)
+        driver.frames = self.frames
+        driver.control = Mock()
+        driver.control.loop.discarded_wall_steps = 5
+        driver.runtime = Mock()
+        driver.started_ns = 1_000_000_000
+        driver.fk_errors = []
+        driver.last_fk = 3
+        driver.last_observation = None
+        driver.previous = self.frames.targets(self.palms)
+        fk = driver.previous.copy()
+        fk[:, 0] += 0.003
+        snapshot = SimpleNamespace(
+            fk_seq=3, ee_pose=tuple(fk.ravel()), host_rx_ns=1_010_000_000, fk_age_ms=1
+        )
+        driver.runtime.snapshot.return_value = snapshot
+        driver._observe_fk(self.palms, 1_010_000_000)
+        self.assertIsNone(driver._runtime_metrics()["command_fk_rmse_mm"])
+        # The sample arrived closer to the previous command and measurement.
+        snapshot.fk_seq = 4
+        snapshot.host_rx_ns += 3_000_000
+        driver.previous = fk
+        driver._observe_fk(self.palms, 1_030_000_000)
+        driver._observe_fk(self.palms, 1_040_000_000)
+        snapshot.fk_seq = 5
+        driver._observe_fk(self.palms, 1_080_000_000)
+        out = driver._runtime_metrics()
+        self.assertEqual(out["fk_samples"], 1)
+        self.assertAlmostEqual(out["fk_pair_max_ms"], 2)
+        self.assertAlmostEqual(out["command_fk_rmse_mm"], 3)
+        self.assertAlmostEqual(out["fk_physx_rmse_mm"], 3)
+        self.assertAlmostEqual(out["fk_physx_peak_deg"], 0)
+        self.assertEqual(out["discarded_wall_steps"], 5)
+
     def test_publish_is_distinct_from_tracking(self):
         view = Mock()
         view.shared_metatype.link_names = self.frames.wrists[::-1]
@@ -89,6 +124,7 @@ class CartesianTests(TestCase):
         )
         view.get_link_transforms.return_value = poses[None, ::-1]
         control, stream = Mock(), Mock()
+        control.loop.runtime = None
         control.loop.plant = SimpleNamespace(view=view)
         control.worker.submit.side_effect = lambda method, *args, **kwargs: method(
             *args, **kwargs

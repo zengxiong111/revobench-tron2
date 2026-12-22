@@ -6,6 +6,7 @@ import numpy as np
 from pxr import Usd
 from scipy.optimize import lsq_linear
 from scipy.spatial.transform import Rotation
+from tron2_sim import NAMES, ControllerFault, ControlRejected
 
 from revobench_tron2.assembly import ROBOT, mounts
 from revobench_tron2.control.approach import finger_targets
@@ -102,7 +103,6 @@ class Hands:
         bodies = list(view.shared_metatype.link_names)
         self.links = {n: n for n in bodies if n.startswith(("left_", "right_"))}
         self.offsets = {}
-        from tron2_sim import NAMES
 
         for i, side in enumerate(("left", "right")):
             for k, name in enumerate(NAMES[7 * i : 7 * i + 6], 1):
@@ -289,6 +289,7 @@ def run_skill(args, src, robot, names, q, model, report):
                 args.state_port,
                 args.control_port,
                 pool=getattr(args, "pool", None),
+                embedded=getattr(args, "embedded", False),
                 pool_guest=getattr(args, "pool_guest", False),
             ) as control,
             control.client.servo_stream() as stream,
@@ -363,7 +364,7 @@ def run_skill(args, src, robot, names, q, model, report):
                 if not control._wait(
                     control.worker.submit(stream.servo_j, goal, target_group=2)
                 ):
-                    raise RuntimeError("ServoJ rejected command")
+                    raise ControlRejected("ServoJ rejected command")
 
             def advance(label, goal=None, requested=None):
                 i = len(labels)
@@ -476,13 +477,16 @@ def run_skill(args, src, robot, names, q, model, report):
                 for phase in sequence(sim, args.task, args.text, tuple(args.faces)):
                     labels[-1] = phase
                 report["skill_passed"] = True
+            except (ControlRejected, ControllerFault):
+                raise
             except RuntimeError as exc:
                 report["reason"] = str(exc)
             finally:
                 plant.before_step = None
+            if cartesian:
+                report.update(cartesian.metrics())
         if cartesian:
             report.update(
-                cartesian.metrics(),
                 **guard.metrics(),
                 transit_frames=extra,
                 payload_peak_nm=plant.bias_peak,

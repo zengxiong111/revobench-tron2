@@ -23,6 +23,7 @@ class FeedbackTests(TestCase):
         self.stream = PalmStream.__new__(PalmStream)
         self.stream.checks = self.stream.holds = 0
         self.stream.arrivals = []
+        self.stream.runtime = None
         self.stream.policy_errors = []
 
     def test_hold_until_two_consecutive_samples(self):

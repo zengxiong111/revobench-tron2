@@ -71,7 +71,7 @@ class RevoBenchPlant:
             gains[0, self.motor] = 0
             getattr(view, "set_dof_" + attr)(gains, self.instance)
 
-    def reset(self):
+    def reset(self, *, initial=None):
         """Accept a new lease only on a newly constructed, unstepped scene.
 
         attached() creates the robot and objects at the task-specific reset pose.
@@ -79,6 +79,17 @@ class RevoBenchPlant:
         """
         if self.time != 0:
             raise RuntimeError("Each RevoBench episode requires a fresh PhysX stage")
+
+        if initial is not None:
+            initial.validate(self.joint_limits)
+            state = self.state()
+            initial.check_readback(state)
+            if np.max(np.abs(state.velocities)) > 1e-6:
+                raise ValueError("Expected stationary TRON2 motors at activation")
+
+    def set_initial_state(self, initial):
+        # The object and finger poses belong to this exact starting arm pose.
+        self.reset(initial=initial)
 
     def set_fingers(self, targets):
         targets = np.asarray(targets, dtype=float)
@@ -100,12 +111,17 @@ class RevoBenchPlant:
             self.effort,
         )
 
-    def step(self, effort, external):
+    def read_state(self):
+        return self.state()
+
+    def check_contacts(self):
         # Contact views report the previous substep. At reset the only available
         # impulses are from attaching the stage, before setting the starting pose.
         if self.before_step is not None and self.time > 0:
             self.before_step()
-        old = self.view.get_dof_velocities()[0, self.motor].astype(float)
+
+    def write_effort(self, effort, external=0):
+        self.old_velocity = self.view.get_dof_velocities()[0, self.motor].astype(float)
         forces = self.view.get_dof_actuation_forces().copy()
         if self.payload is not None:
             if self.time >= self.next_update:
@@ -115,13 +131,34 @@ class RevoBenchPlant:
             effort = np.clip(effort + self.bias, *self.limits.T)
         forces[0, self.motor] = effort + external
         self.view.set_dof_actuation_forces(forces, self.instance)
+        self.effort = effort.copy()
+
+    def advance(self):
         self.sim.simulate(self.dt, self.time)
         self.sim.fetch_results()
         self.time += self.dt
-        self.effort = effort.copy()
         self.acceleration = (
-            self.view.get_dof_velocities()[0, self.motor] - old
+            self.view.get_dof_velocities()[0, self.motor] - self.old_velocity
         ) / self.dt
+
+    def step(self, effort, external):
+        self.check_contacts()
+        self.write_effort(effort, external)
+        self.advance()
+
+
+def reset_spec(q, limits):
+    """Preserve the authored doubles at limits that round outward in PhysX."""
+    from tron2_sim import ResetSpec
+
+    motors = np.array([q[name] for name in NAMES], dtype=float)
+    bounded = np.clip(motors, *limits.T)
+    # Only canonicalize limits indistinguishable to the float32 articulation.
+    if np.array_equal(motors.astype(np.float32), bounded.astype(np.float32)):
+        motors = bounded
+    spec = ResetSpec(tuple(motors[:14]), head_q=tuple(motors[14:]))
+    spec.validate(limits)
+    return spec
 
 
 @contextmanager
@@ -150,6 +187,12 @@ def attached(stage, xml, q):
         view.set_dof_positions(initial, plant.instance)
         view.set_dof_velocities(np.zeros_like(initial), plant.instance)
         view.set_dof_position_targets(initial, plant.instance)
+        from tron2_sim.reset import arm_limits
+
+        plant.joint_limits, plant.velocity_limits = arm_limits(
+            view.get_dof_limits()[0, plant.motor], xml
+        )
+        plant.initial = reset_spec(q, plant.joint_limits)
         yield plant, tensor
     finally:
         if sim.get_attached_stage() == sid.ToLongInt():

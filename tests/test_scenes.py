@@ -2,14 +2,16 @@
 
 import os
 import unittest
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from pxr import Usd, UsdGeom
+from pxr import Usd, UsdGeom, UsdPhysics
 from scipy.spatial.transform import Rotation
+from tron2_sim import NAMES
 
-from revobench_tron2.assembly import Assembly
+from revobench_tron2.assembly import ROBOT, Assembly, mass_properties
 from revobench_tron2.kinematics import table_height, transform
 from revobench_tron2.skills.carton import assess, poses
 
@@ -85,6 +87,67 @@ class StudioChecks(unittest.TestCase):
                     .Get()[2]
                 )
                 self.assertAlmostEqual(z - table, 0.45, places=6)
+
+    def test_physics_preserves_urdf_inertia_and_pace_drives(self):
+        src = Path(os.environ["BENCH"]).resolve() / "src/revobench"
+        table = table_height(src / "models")
+        base = transform(
+            [0, -0.08, table + 0.45], Rotation.from_euler("z", 90, degrees=True)
+        )
+        robot = Assembly(Path(os.environ["TRON"]), base)
+        # Armature values for the VM channels are irrelevant to the finger drives.
+        motors = "".join(f'<joint name="{n}" armature="0"/>' for n in NAMES)
+        stage = robot.physics(
+            src / "models",
+            poses(src, None),
+            StringIO(f"<mujoco><body>{motors}</body></mujoco>"),
+        )
+        root = UsdPhysics.FixedJoint.Get(stage, ROBOT + "/root_joint")
+        self.assertEqual(
+            [str(p) for p in root.GetBody1Rel().GetTargets()], [ROBOT + "/base_Link"]
+        )
+        self.assertAlmostEqual(root.GetLocalPos0Attr().Get()[2] - table, 0.45, places=6)
+        for body, parts in robot.parts.items():
+            with self.subTest(body=body):
+                mass, center, diag, axes = mass_properties(parts)
+                api = UsdPhysics.MassAPI(stage.GetPrimAtPath(f"{ROBOT}/{body}"))
+                q = api.GetPrincipalAxesAttr().Get()
+                rotation = Rotation.from_quat(
+                    [*q.GetImaginary(), q.GetReal()]
+                ).as_matrix()
+                np.testing.assert_allclose(api.GetMassAttr().Get(), mass, rtol=1e-7)
+                np.testing.assert_allclose(
+                    api.GetCenterOfMassAttr().Get(), center, atol=1e-7
+                )
+                np.testing.assert_array_equal(
+                    api.GetDiagonalInertiaAttr().Get(), diag.astype(np.float32)
+                )
+                # USD stores axes in a single-precision unit quaternion.
+                np.testing.assert_allclose(
+                    rotation, axes, rtol=0, atol=np.finfo(np.float32).eps
+                )
+        fingers = set(robot.joints) - set(NAMES)
+        self.assertEqual(len(fingers), 42)
+        for name in fingers:
+            with self.subTest(joint=name):
+                joint = stage.GetPrimAtPath(f"{ROBOT}/joints/{name}")
+                drive = UsdPhysics.DriveAPI.Get(joint, "angular")
+                pace = robot.pace[name.replace("left_", "right_")]
+                np.testing.assert_allclose(
+                    [
+                        drive.GetStiffnessAttr().Get(),
+                        drive.GetDampingAttr().Get(),
+                        drive.GetMaxForceAttr().Get(),
+                        joint.GetAttribute("physxJoint:armature").Get(),
+                    ],
+                    [
+                        np.radians(pace["kp"]),
+                        np.radians(pace["kd"]),
+                        pace["effort_limit"],
+                        pace["armature"],
+                    ],
+                    rtol=1e-7,
+                )
 
     def test_gui_replay_takeover_and_camera_frames(self):
         from pxr import UsdGeom

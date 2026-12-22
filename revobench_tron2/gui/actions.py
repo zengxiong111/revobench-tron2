@@ -246,6 +246,9 @@ class Actions:
             if not report:
                 print("".join(lines[-18:]), flush=True)
                 raise RuntimeError("Simulation failed. Check VM and terminal.")
+            if "controller_error" in report:
+                self.error(RuntimeError(report["controller_error"]["message"]))
+                return False
             self.outcome = (
                 "Transfer passed"
                 if result == 0 and report.get("transfer_passed")

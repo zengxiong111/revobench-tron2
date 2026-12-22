@@ -167,12 +167,12 @@ class ArmController:
 
 
 def require_pool_api():
-    """Earlier 0.2.0 builds have no session tokens or simulation-time ramps."""
+    """The distribution version alone does not identify the runtime API."""
     try:
-        from tron2_sim import VMPool
+        from tron2_sim import ControlRuntime, EmbeddedSession, ResetSpec, VMPool  # noqa: F401
     except ImportError as exc:
         raise RuntimeError(
-            "Reinstall tron2-mani-sim from dfb6622 and rebuild the Arm image"
+            "Reinstall tron2-mani-sim from 26ad999 and rebuild the Arm image"
         ) from exc
     return VMPool
 
@@ -215,21 +215,60 @@ def _activate(arm):
     raise TimeoutError("Pooled controller did not activate")
 
 
+class EmbeddedLoop:
+    """Run one host-owned 1 ms PhysX step between official callbacks."""
+
+    def __init__(self, plant, session):
+        self.plant, self.session = plant, session
+        self.runtime = session.runtime
+        self.steps = 0
+        self.deadline = time.monotonic()
+
+    def tick(self):
+        delay = self.deadline - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self.deadline = max(self.deadline + self.plant.dt, time.monotonic())
+        self.plant.check_contacts()
+        self.session.before_step(sim_time_s=self.plant.time)
+        self.plant.advance()
+        self.steps += 1
+        return self.session.after_step(sim_time_s=self.plant.time)
+
+
 @contextmanager
 def connect(
-    plant, state_port=PORT, control_port=CONTROL_PORT, *, pool=None, pool_guest=False
+    plant,
+    state_port=PORT,
+    control_port=CONTROL_PORT,
+    *,
+    pool=None,
+    pool_guest=False,
+    embedded=False,
 ):
     """Own only the lease or bridge, never the caller's simulation stage."""
     if not np.isclose(plant.dt, 0.001):
         raise ValueError("The TRON2 motor plant must use a 1 ms physics step")
+    if embedded and pool is None:
+        raise ValueError("Embedded sessions require a managed VM")
     if pool is not None:
         if pool_guest:
             raise ValueError("Choose one VM owner")
+        lease = (
+            pool.attach(plant)
+            if embedded
+            else pool.acquire(plant, initial=getattr(plant, "initial", None))
+        )
         with (
-            pool.acquire(plant) as episode,
+            lease as episode,
             ThreadPoolExecutor(max_workers=1) as worker,
         ):
-            arm = ArmController(episode.loop, episode.controller, worker)
+            if embedded:
+                episode.begin_episode(initial=plant.initial)
+                loop = EmbeddedLoop(plant, episode)
+            else:
+                loop = episode.loop
+            arm = ArmController(loop, episode.controller, worker)
             arm.check_firmware(episode.controller.status())
             yield arm
         return

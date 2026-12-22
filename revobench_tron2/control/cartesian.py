@@ -1,7 +1,10 @@
 """DACH_TRON2A V2.8.7 ServoP in base_Link, using the default controller TCP."""
 
+import time
+
 import numpy as np
 from scipy.spatial.transform import Rotation
+from tron2_sim import ControlRejected
 
 from revobench_tron2.assembly import mounts
 
@@ -69,6 +72,11 @@ class PalmStream:
         self.previous = None
         self.checks = self.holds = 0
         self.arrivals = []
+        self.runtime = control.loop.runtime
+        self.last_fk = self.runtime.snapshot().fk_seq if self.runtime else 0
+        self.last_observation = None
+        self.fk_errors = []
+        self.started_ns = None
 
     def measured(self):
         wrists = self.plant.view.get_link_transforms()[0, self.ids]
@@ -76,11 +84,13 @@ class PalmStream:
 
     def send(self, palms):
         goal = self.frames.targets(palms, self.previous)
+        if self.started_ns is None:
+            self.started_ns = time.monotonic_ns()
         job = self.control.worker.submit(
             self.stream.servo_p, goal.ravel(), target_group=2
         )
         if not self.control._wait(job):
-            raise RuntimeError("ServoP publication failed")
+            raise ControlRejected("ServoP publication failed")
         self.previous = goal
 
     @staticmethod
@@ -94,9 +104,58 @@ class PalmStream:
 
     def observe(self, palms, requested=None):
         actual = self.measured()
+        if self.runtime is not None:
+            self._observe_fk(actual, time.monotonic_ns())
         self.errors.append(self.error(actual, palms))
         if requested is not None:
             self.policy_errors.append(self.error(actual, requested))
+
+    def _observe_fk(self, actual, now):
+        """Pair each new FK with the closest observation around its host receipt."""
+        current = (now, self.previous, actual)
+        last, self.last_observation = self.last_observation, current
+        frame = self.runtime.snapshot()
+        if (
+            frame.fk_seq <= self.last_fk
+            or frame.ee_pose is None
+            or frame.fk_age_ms is None
+        ):
+            return
+        self.last_fk = frame.fk_seq
+        received = frame.host_rx_ns - round(frame.fk_age_ms * 1e6)
+        if not self.started_ns <= received <= now or now - received > 50_000_000:
+            return
+        stamp, command, measured = min(
+            (last or current, current), key=lambda obs: abs(obs[0] - received)
+        )
+        # Controller poses use xyz+wxyz, PhysX uses xyz+xyzw.
+        order = [0, 1, 2, 4, 5, 6, 3]
+        target = matrices(command[:, order])
+        fk = matrices(np.asarray(frame.ee_pose).reshape(2, 7)[:, order])
+        tcp = self.frames.base_inverse @ measured @ self.frames.palm_ee
+        self.fk_errors.append(
+            (self.error(target, fk), self.error(fk, tcp), abs(stamp - received) / 1e6)
+        )
+
+    def _runtime_metrics(self):
+        if self.runtime is None:
+            return {}
+        result = {
+            "runtime_health": self.runtime.health().to_dict(),
+            "discarded_wall_steps": getattr(
+                self.control.loop, "discarded_wall_steps", None
+            ),
+            "fk_samples": len(self.fk_errors),
+            "fk_pair_max_ms": max((row[2] for row in self.fk_errors), default=None),
+        }
+        for i, name in enumerate(("command_fk", "fk_physx")):
+            errors = [row[i] for row in self.fk_errors]
+            result[name + "_rmse_mm"] = result[name + "_peak_deg"] = None
+            if errors:
+                mm, deg = np.asarray(errors).transpose(1, 0, 2)
+                result[name + "_rmse_mm"] = float(np.sqrt(np.mean(mm**2)))
+                result[name + "_peak_deg"] = float(deg.max())
+        return result
 
     @staticmethod
     def _within(mm, deg, active, tolerance):
@@ -145,10 +204,11 @@ class PalmStream:
 
     def metrics(self):
         if not self.errors:
-            return {}
+            return self._runtime_metrics()
         mm, deg = np.asarray(self.errors).transpose(1, 0, 2)
         policy, angle = np.asarray(self.policy_errors or self.errors).transpose(1, 0, 2)
         return {
+            **self._runtime_metrics(),
             "arrival_checks": self.checks,
             "arrivals": self.arrivals,
             "hold_frames": self.holds,

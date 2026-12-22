@@ -3,7 +3,7 @@
 import numpy as np
 from pxr import Gf, Usd
 from scipy.spatial.transform import Rotation
-from tron2_sim import NAMES
+from tron2_sim import NAMES, ControllerFault, ControlRejected
 
 from revobench_tron2.assembly import ROBOT, Assembly
 from revobench_tron2.control.cartesian import PalmStream
@@ -163,6 +163,8 @@ def transfer_cartesian(controller, assembly, palms, sample, guard):
                         goal, np.ones(2, dtype=bool), 60, advance, "Carton preload"
                     )
                 sample()
+        except (ControlRejected, ControllerFault):
+            raise
         except RuntimeError as exc:
             result.update(transfer_passed=False, reason=str(exc))
         finally:
@@ -310,6 +312,7 @@ def execute(args, src, scene):
                     args.state_port,
                     args.control_port,
                     pool=getattr(args, "pool", None),
+                    embedded=getattr(args, "embedded", False),
                     pool_guest=getattr(args, "pool_guest", False),
                 ) as controller:
                     result["arm_mode"] = args.arm_mode
